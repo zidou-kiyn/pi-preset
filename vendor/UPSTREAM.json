@@ -325,7 +325,7 @@
 			"track": {
 				"branch": "main"
 			},
-			"commit": "0ef9fe5bc3572734fd3ae6c448fe00a30cd5dcf0",
+			"commit": "a32f24407364c74c812b43c15926d638bee1e072",
 			"license": "MIT",
 			"dest": "skills-store/humanizer/humanizer",
 			"include": [
@@ -335,7 +335,8 @@
 			],
 			"localChanges": [
 				"Skill vendored into the store (SKILL.md, LICENSE, README only; upstream scripts/validate-package.py is a packaging helper, not taken).",
-				"Not taken from upstream 4.0.0 and later (a32f244): the vendored copy stays at 3.1.0. 4.0.0 reverses the no-invention rule, so generic text may gain a specific detail the model believes true, and it reworks the After examples; that changes what the skill is allowed to write rather than fixing a defect, and the informal-text guard added afterwards builds on the rewrite. Revisit as a decision, not as a sync."
+				"SKILL.md, README.md: 4.0.0's no-invention reversal is not taken. Upstream now lets generic text gain a specific detail the model knows to be true; here the rule from 3.1 stays, so no fact, name, number, date, quote, or citation may be added unless the source or the user supplies it. Nothing else of 4.0 is reverted: the reworked examples, the informal-text guard, file mode reading the whole file first, and the $ARGUMENTS and Pi install notes are upstream's.",
+				"SKILL.md §14, §17 and README row 14: the wording that pointed at what the model knows became the 3.1 wording that points at the source (\"name the relationship the source gives\"). §17's two After examples are rewritten, because 4.0's versions only work if invention is allowed: one adds facts about the Haolai River, the other invents a 2024 New York Times interview and what she said in it."
 			]
 		},
 		"skill-frontend-design": {
