@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0
+
+Requires Pi 0.87.1 or newer.
+
+- Added a re-entrancy guard across recovery commands and re-validated session state after waiting for idle, preventing concurrent invocations from double-rewinding or racing on rewrites.
+- Checked session persistence before aborting active runs in destructive recovery, and avoided rolling back rewritten session files if a post-switch UI callback throws.
+- Keep destructive recovery's success notification inside the replacement-session callback, avoiding stale-context errors on a subsequent session switch.
+- Scoped startup config warnings to startup and reload events and cancelled pending warning timers on session shutdown.
+- Improved local slash-command typo matching with case-insensitive Damerau-Levenshtein distance, length-scaled thresholds (avoiding false positives on short `/words` and paths), tie rejection, and leading-whitespace fixes.
+- Added Escape-key cancellation, shutdown cancellation, and a 60-second timeout for model typo-correction requests, rejected truncated (`length`) responses, used non-colliding prompt delimiters, skipped model calls on empty prompts or non-UI modes, and added compact diff previews for long prompts.
+- Rejected unknown `typoFix` config keys and warned on unknown top-level keys or ignored command words at startup/reload.
+- Hardened session rewrites to preserve permissions regardless of `umask`, follow symlinks, snapshot raw bytes, and preserve the primary error if rollback also fails.
+- Hardened subtree removal against parent cycles, cascading label chains, and dangling `context_edit` entries, and guarded against null user message content.
+- Added `typebox` to `devDependencies` and expanded regression coverage (real host-runtime recovery, randomized subtree invariants, failed-write/rename/rollback, concurrency, cancellation, and config validation).
+
 ## 0.3.0
 
 Requires Pi 0.87.1 or newer.

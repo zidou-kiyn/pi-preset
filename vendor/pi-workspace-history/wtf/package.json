@@ -1,6 +1,6 @@
 {
   "name": "pi-wtf",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Recover, rewind, or undo the last user prompt in pi after you realize you messed up.",
   "type": "module",
   "engines": {
@@ -46,6 +46,7 @@
     "@earendil-works/pi-ai": "0.87.1",
     "@earendil-works/pi-coding-agent": "0.87.1",
     "@types/node": "22.20.4",
+    "typebox": "1.3.27",
     "typescript": "7.0.2"
   },
   "peerDependencies": {

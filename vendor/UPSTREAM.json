@@ -40,8 +40,8 @@
 			"track": {
 				"branch": "main"
 			},
-			"commit": "843aea969f1e0fe01cfef85b74dc26764a66776a",
-			"version": "0.5.2",
+			"commit": "046c01c0253be8a50240eb1729634a241ce415d0",
+			"version": "0.5.3",
 			"license": "MIT",
 			"dest": "vendor/pi-workspace-history",
 			"include": [
@@ -59,8 +59,8 @@
 			"track": {
 				"tags": "v*"
 			},
-			"commit": "49f75cb2776af480277344794d49b6cc0f3870cd",
-			"version": "0.3.0",
+			"commit": "d8ee31a40d5f66a4a69142aa5a984c3c7fbdc401",
+			"version": "0.4.0",
 			"license": "MIT",
 			"dest": "vendor/pi-workspace-history/wtf",
 			"include": [
