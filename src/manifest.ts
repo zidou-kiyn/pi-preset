@@ -118,17 +118,17 @@ export const JSON_PATCHES: readonly JsonPatchTarget[] = [
 		// applyJsonPatch re-reads the file so that step's write survives.
 		// fullscreenCopyOnSelect: false keeps the clipboard untouched while
 		// selecting; ctrl+x (app.message.copy) copies the selection instead.
-		// enableInstallTelemetry: false stops pi's anonymous install/update
-		// reports and provider attribution headers; update checks still run.
+		// pi 1.7 removed the enableInstallTelemetry setting along with install
+		// reporting, so nothing is written for it here; a leftover key from an
+		// older sync is inert.
 		id: "settings.json",
 		resolvePath: getSettingsPath,
 		patch: {
 			tuiMode: "fullscreen",
 			fullscreenWheelScrollLines: "auto",
 			fullscreenCopyOnSelect: false,
-			enableInstallTelemetry: false,
 		},
-		why: "fullscreen TUI with adaptive wheel scrolling; selection is copied with ctrl+x instead of on select; no install telemetry",
+		why: "fullscreen TUI with adaptive wheel scrolling; selection is copied with ctrl+x instead of on select",
 	},
 	{
 		// Google's chrome-devtools-mcp through pi's built-in MCP support, with

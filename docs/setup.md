@@ -43,12 +43,11 @@ Written to `settings.json`, next to `packages[]`:
 {
   "tuiMode": "fullscreen",
   "fullscreenWheelScrollLines": "auto",
-  "fullscreenCopyOnSelect": false,
-  "enableInstallTelemetry": false
+  "fullscreenCopyOnSelect": false
 }
 ```
 
-This turns on pi's fullscreen TUI. `"auto"` adapts wheel speed to the terminal (one line per event on local macOS, accelerated up to 6 elsewhere and over SSH). With copy-on-select off, selecting text no longer overwrites the clipboard; press `ctrl+x` (`app.message.copy`) to copy the active selection. `enableInstallTelemetry: false` stops pi's anonymous install/update reports and the provider attribution headers it adds to requests; update checks are separate and still run. Like any `settings.json` change made by the sync, it takes effect after a restart.
+This turns on pi's fullscreen TUI. `"auto"` adapts wheel speed to the terminal (one line per event on local macOS, accelerated up to 6 elsewhere and over SSH). With copy-on-select off, selecting text no longer overwrites the clipboard; press `ctrl+x` (`app.message.copy`) to copy the active selection. Like any `settings.json` change made by the sync, it takes effect after a restart. The sync no longer writes `enableInstallTelemetry`: pi 1.7 removed that setting together with install reporting, and a key left over from an older sync does nothing.
 
 Written to `mcp.json` (see [Browser](mcp.md#browser-the-chrome-devtools-mcp-server)):
 
