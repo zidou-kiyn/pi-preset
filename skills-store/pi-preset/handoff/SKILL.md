@@ -10,6 +10,7 @@ If the user passed arguments, treat them as a description of what the next sessi
 
 What goes in:
 
+- A heading with the date and time you wrote it, and a note that every claim was true then but may have moved on, so the next agent checks branches, PRs, and issues before acting on them.
 - The goal, what is done, what is in flight, and the next steps, with the reasons that bear on them.
 - Decisions already settled with the user, so the next agent does not ask again.
 - A "suggested skills" section naming the skills the next agent should load (by name, from its available skills list).
@@ -17,7 +18,7 @@ What goes in:
 Keep it short:
 
 - Do not duplicate content already captured in other artifacts (specs, plans, ADRs, issues, commits, diffs, `.trellis/` specs, journal and task plans). Reference them by path or URL instead.
-- The next agent trusts this document and will not re-check it. State as fact only what this session verified; mark anything assumed or untested as such.
+- The next agent relies on this document, so state as fact only what this session verified; mark anything assumed or untested as such, since state that the document does not cover has to be checked.
 - Redact any sensitive information, such as API keys, passwords, tokens, or personally identifiable information.
 
 When the file is written, reply with its absolute path and how to continue:

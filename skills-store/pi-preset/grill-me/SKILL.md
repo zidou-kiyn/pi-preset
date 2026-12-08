@@ -26,7 +26,7 @@ If `ask_user_question` is not available, ask the round as text instead: number e
 
 Each round the user answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. Briefly restate what the last round settled before asking the next one.
 
-Finding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (files, tools, configuration, documentation), look it up yourself with your tools before asking. Delegate a long exploration to a background agent (`agent_bg`) when one is available, and don't block on it: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait for its report; ask the rest of the frontier now. The _decisions_ are the user's: put each to them and wait.
+Finding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (files, tools, configuration, documentation), look it up yourself with your tools before asking. Delegate a long exploration to a background agent (`agent_bg`) when one is available, and wait for its report before asking a question that depends on it. The _decisions_ are the user's: put each to them and wait.
 
 ## Finishing
 

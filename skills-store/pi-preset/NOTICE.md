@@ -5,8 +5,8 @@ and are not synced from upstream automatically; compare against upstream by hand
 
 | Here | Upstream path(s) | Commit |
 |---|---|---|
-| `grill-me` | `skills/productivity/grill-me`, `skills/productivity/grilling` | `4ae2317ddb22b046e26455e4f9c9b3aaaf62212d` (2026-10-31) |
-| `handoff` | `skills/productivity/handoff` | `4ae2317ddb22b046e26455e4f9c9b3aaaf62212d` (2026-10-31) |
+| `grill-me` | `skills/productivity/grill-me`, `skills/productivity/grilling` | `72188b29f453b07d5759c56e303e1542cb1cea92` (2026-12-04) |
+| `handoff` | `skills/productivity/handoff` | `4536c43243015826ff5a107fa6379f3f2419ae6c` (2026-12-05) |
 | `codebase-design` | `skills/engineering/codebase-design` | `4ae2317ddb22b046e26455e4f9c9b3aaaf62212d` (2026-10-31) |
 | `diagnosing-bugs` | `skills/engineering/diagnosing-bugs` | `4ae2317ddb22b046e26455e4f9c9b3aaaf62212d` (2026-10-31) |
 | `skill-authoring/references/writing-for-agents.md` | `skills/productivity/writing-for-agents` | `4ae2317ddb22b046e26455e4f9c9b3aaaf62212d` (2026-10-31) |
@@ -22,12 +22,17 @@ Changes from upstream in `grill-me` (upstream's `grill-me` + `grilling`):
 - Not taken from upstream `7739eae`: the fact-finding sub-agent is told to start with a fresh context window, because some
   Codex models fork the parent conversation. `agent_bg` always starts a new `pi -p` process that gets only its prompt,
   so there is no forked context to avoid.
+- Upstream `72188b2` stopped telling the agent to keep asking the rest of the round while a fact-finding sub-agent
+  runs. Taken as "wait for its report before asking a question that depends on it", since our fact finding is an
+  `agent_bg` run whose answer the dependent questions need.
 
 Changes from upstream in `handoff`:
 
 - Suggested skills are named for the next agent to load from its skills list, since pi has no `Skill` tool.
   The `argument-hint` field is dropped; arguments after `/skill:handoff` reach the skill as the user's request.
 - The file name says what the work is, and `.trellis/` specs, journal, and task plans count as artifacts to reference.
+- Upstream `4536c43` dates the document and warns that its claims may be stale. Taken for the heading; the sentence that
+  the next agent will not re-check it became "relies on it", so the two do not contradict each other.
 - Claims the session did not verify are marked as assumptions (upstream gives this advice in its docs).
 - The reply ends with the path and how to continue in pi: `/new` plus a read instruction, a durable copy for
   another place, or `agent_bg` for a side task.
