@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { closeSync, openSync, unlinkSync } from "node:fs";
 import { dirname, win32 } from "node:path";
 import { ensurePrivateLogDir } from "./registry.ts";
-import { resolveShellInvocation, type ShellResolver } from "./shell.ts";
+import { resolveShellInvocation, type ShellInvocation, type ShellResolver } from "./shell.ts";
 
 /** How the child ended: an exit code, or the signal that killed it. Node
  *  reports `code === null` when the child died by signal (external kill, OOM),
@@ -61,8 +61,8 @@ export function spawnWithFileOutput(args: {
     // Resolve the shell before opening any fd: getShellConfig throws when the
     // configured shellPath does not exist or no bash is found, and that error
     // (with its hint to set shellPath) is what the caller should see.
-    const invocation = args.file
-        ? { bin: args.file, args: args.fileArgs ?? [], stdin: undefined }
+    const invocation: ShellInvocation = args.file
+        ? { bin: args.file, args: args.fileArgs ?? [] }
         : resolveShellInvocation(args.command ?? "", args.shellPath, args.resolveShell);
     const commandFromStdin = invocation.stdin !== undefined;
 
@@ -84,7 +84,9 @@ export function spawnWithFileOutput(args: {
             cwd: args.cwd,
             detached: true,
             windowsHide: true,
-            env: { ...process.env },
+            // pi 1.8+ hands the command to Windows Git Bash in an environment
+            // variable, so it has to reach the child here.
+            env: { ...process.env, ...invocation.env },
         });
     } finally {
         closeSync(outFd);

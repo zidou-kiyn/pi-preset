@@ -7,9 +7,19 @@ import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { getShellConfig } from "@earendil-works/pi-coding-agent";
 import { killProcessTree, spawnWithFileOutput, windowsKill } from "../spawn.ts";
-import { resolveShellInvocation, sessionShellPath } from "../shell.ts";
+import { resolveShellInvocation, sessionShellPath, SHELL_COMMAND_ENV_VAR, type ShellInvocation } from "../shell.ts";
 
 const isWindows = process.platform === "win32";
+
+/** pi's own wrapper for a Windows bash, verbatim: the command arrives in
+ *  PI_BASH_COMMAND, because the Cygwin runtime cuts a quoted command line after
+ *  about 8KB, and the wrapper fails rather than run a partial command when a
+ *  caller still appends it to `args`. */
+const WINDOWS_ENV_COMMAND_RUNNER = SHELL_COMMAND_ENV_VAR
+    ? `: "\${${SHELL_COMMAND_ENV_VAR}?pi: the command was not passed in ${SHELL_COMMAND_ENV_VAR}}"; eval -- "unset ${SHELL_COMMAND_ENV_VAR}; $${SHELL_COMMAND_ENV_VAR}"`
+    : undefined;
+/** pi before 1.8 has no "env" transport, so it has nothing to test here. */
+const noEnvTransport = WINDOWS_ENV_COMMAND_RUNNER === undefined;
 
 /** A stand-in shell that records how it was invoked. */
 function fakeShell(dir: string): string {
@@ -121,6 +131,28 @@ describe("spawnWithFileOutput shell resolution (pi-preset)", { skip: isWindows }
         assert.equal(readFileSync(logPath, "utf8").trim(), "from-stdin");
     });
 
+    it("writes the command to PI_BASH_COMMAND for commandTransport 'env' shells", { skip: noEnvTransport }, async () => {
+        const envShell = () => ({
+            shell: "/bin/sh",
+            args: ["-c", WINDOWS_ENV_COMMAND_RUNNER as string],
+            commandTransport: "env" as const,
+        });
+        const command = "echo from-env; exit 3";
+
+        // The command rides in the variable the wrapper reads, not in argv.
+        const invocation = resolveShellInvocation(command, undefined, envShell);
+        assert.deepEqual(invocation.args, ["-c", WINDOWS_ENV_COMMAND_RUNNER]);
+        assert.equal(invocation.env?.[SHELL_COMMAND_ENV_VAR as string], command);
+
+        // And it arrives: appending the command to the wrapper's args instead
+        // fails with "the command was not passed in PI_BASH_COMMAND", code 127.
+        const dir = mkdtempSync(join(tmpdir(), "patty-shell-"));
+        const logPath = join(dir, "out.log");
+        const r = spawnWithFileOutput({ command, cwd: dir, logPath, resolveShell: envShell });
+        assert.equal((await r.exit).code, 3);
+        assert.equal(readFileSync(logPath, "utf8").trim(), "from-env");
+    });
+
     it("file spawns (agent_bg) never consult the shell", async () => {
         const dir = mkdtempSync(join(tmpdir(), "patty-shell-"));
         const logPath = join(dir, "out.log");
@@ -139,6 +171,20 @@ describe("spawnWithFileOutput shell resolution (pi-preset)", { skip: isWindows }
 });
 
 describe("Windows shell selection (pi-preset)", { skip: isWindows }, () => {
+    /** The command must ride where the transport pi reported says it rides: in
+     *  PI_BASH_COMMAND from pi 1.8 on for a Windows bash, on stdin for a WSL
+     *  launcher, else appended to argv. */
+    function assertCommandCarried(invocation: ShellInvocation, transport: string | undefined, command: string): void {
+        if (transport === "env") {
+            assert.equal(invocation.env?.[SHELL_COMMAND_ENV_VAR as string], command);
+            assert.equal(invocation.args.join(" ").includes(command), false, "the command is not in argv too");
+        } else if (transport === "stdin") {
+            assert.equal(invocation.stdin, command);
+        } else {
+            assert.equal(invocation.args.at(-1), command);
+        }
+    }
+
     // Simulated on POSIX: process.platform is win32, `where bash.exe` (a stub on
     // PATH) answers System32\bash.exe first, and Git Bash sits at its
     // Program Files location. On POSIX a backslash is an ordinary filename
@@ -151,7 +197,7 @@ describe("Windows shell selection (pi-preset)", { skip: isWindows }, () => {
         writeFileSync(join(stubs, "where"), "#!/bin/sh\necho 'C:\\Windows\\System32\\bash.exe'\n");
         chmodSync(join(stubs, "where"), 0o755);
 
-        const invocation = asPlatform(
+        const { invocation, transport } = asPlatform(
             "win32",
             {
                 ProgramFiles: programFiles,
@@ -159,21 +205,26 @@ describe("Windows shell selection (pi-preset)", { skip: isWindows }, () => {
                 SystemRoot: "C:\\Windows",
                 PATH: `${stubs}:${process.env.PATH ?? ""}`,
             },
-            () => resolveShellInvocation("echo hi")
+            () => ({
+                invocation: resolveShellInvocation("echo hi"),
+                transport: getShellConfig().commandTransport,
+            })
         );
         assert.equal(invocation.bin, gitBash);
-        assert.deepEqual(invocation.args, ["-c", "echo hi"]);
         assert.doesNotMatch(invocation.bin, /System32/i);
+        assertCommandCarried(invocation, transport, "echo hi");
     });
 
     it("a shellPath setting wins over every lookup", () => {
         const dir = mkdtempSync(join(tmpdir(), "patty-pf-"));
         const custom = join(dir, "my-bash.exe");
         writeFileSync(custom, "");
-        const invocation = asPlatform("win32", { ProgramFiles: dir, SystemRoot: "C:\\Windows" }, () =>
-            resolveShellInvocation("echo hi", custom)
-        );
-        assert.deepEqual(invocation, { bin: custom, args: ["-c", "echo hi"] });
+        const { invocation, transport } = asPlatform("win32", { ProgramFiles: dir, SystemRoot: "C:\\Windows" }, () => ({
+            invocation: resolveShellInvocation("echo hi", custom),
+            transport: getShellConfig(custom).commandTransport,
+        }));
+        assert.equal(invocation.bin, custom);
+        assertCommandCarried(invocation, transport, "echo hi");
     });
 
     it("a WSL launcher that is the only bash gets the command on stdin, not argv", () => {
