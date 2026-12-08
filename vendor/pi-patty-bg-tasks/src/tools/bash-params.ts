@@ -2,7 +2,7 @@
  * Shared bash parameter schema (TypeBox) used by the overridden `bash` tool.
  */
 
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { timeoutParameterDescription } from "../timeout-policy.ts";
 import { expectedSecondsDescription } from "../check-in.ts";
 

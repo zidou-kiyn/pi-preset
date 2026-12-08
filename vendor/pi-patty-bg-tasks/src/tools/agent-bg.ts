@@ -11,7 +11,7 @@ import { execSync } from "node:child_process";
 import { unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { ExtensionAPI, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import type { BackgroundRegistry } from "../state.ts";
 import {
     assertJobSlot,
