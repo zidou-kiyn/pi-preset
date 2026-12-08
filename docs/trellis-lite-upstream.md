@@ -10,7 +10,7 @@ The machine-readable copy is [`trellis-lite/upstream.json`](../trellis-lite/upst
 |---|---|---|---|---|
 | [mindfold-ai/Trellis](https://github.com/mindfold-ai/Trellis) | `feat/v0.7-beta` | `v0.7.0-beta.4` `be9e19b` | `beta` 0.7.0-beta.4 | 2026-09-11 |
 | Trellis | `main` | `v0.6.17` `833a584` | `latest` 0.6.17 | 2026-09-11 |
-| [Tiger-zzZ/mini-trellis](https://github.com/Tiger-zzZ/mini-trellis) | `main` | `v0.3.6` `1ad8ead` | `latest` 0.3.6 | 2026-11-06 |
+| [Tiger-zzZ/mini-trellis](https://github.com/Tiger-zzZ/mini-trellis) | `main` | `v0.4.6` `d8f433c` | `latest` 0.4.6 | 2026-12-08 |
 
 ## Watched paths
 
@@ -82,3 +82,6 @@ When adopting: write the behavior in our own words (in the design doc or the com
 | mini-trellis v0.4.6: leftover Trellis hook registrations are scrubbed during `migrate`, including calls that pass script arguments and ones whose script is already gone (before: wildcard deletion of `inject-*.py` left registrations behind and `doctor` looped) | Not adopted | The loop comes from deleting by wildcard path while `doctor` matches registrations; our deletion is driven by Trellis's own file table, which is pruned as files go, so a second dry run reports nothing. Scrubbing another host's settings file is outside the exact edits we allow ourselves (AGENTS.md, `.pi/settings.json`, the two `.gitignore`s): `--remove-hosts` names every script it deletes, and the host's registration stays the user's to remove | |
 | mini-trellis v0.4: `session-insight` skill and `references/organize-history.md` for turning selected sessions or exports into project documents | Already decided | The same feature as the v0.3.6 row: declined, a rare user-started task that saves no tokens, and the result still has to pass the `trellis-spec` test | |
 | mini-trellis v0.4: README rewritten around a documentation site, a FAQ, benchmarks and a host matrix | Not adopted | No behavior; the positioning is for a multi-host tool, which trellis-lite is not | |
+| mini-trellis v0.3.7–v0.4.6: Z.ai ZCode, Kiro, Factory Droid, Google Antigravity, Trae and OMP as hosts; `refresh` tracks rendered host templates and confirms conflicts; release notes and bilingual guides | Not adopted | Multi-host support, which trellis-lite does not do. The template tracking serves hosts whose files we do not write, and the doc edits change no behavior | |
+| mini-trellis v0.3.8: generated prompts end with `$ARGUMENTS`, so `/mini-trellis-remember <text>` reaches the command body | Not applicable | Our journal is a skill, not a prompt template: pi hands a skill the user's request as text, so there is nothing to substitute | |
+| mini-trellis v0.4.2–v0.4.3: cross-directory project knowledge discovery, and recall that reaches into sibling checkouts and host conversation history | Not adopted | Built on `mem recall`, which trellis-lite does not have. A spec is found through the layer `index.md` in the project it belongs to, and pi session logs are greppable when the journal is not enough | |

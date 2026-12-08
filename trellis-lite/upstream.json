@@ -27,7 +27,7 @@
 			"url": "https://github.com/Tiger-zzZ/mini-trellis.git",
 			"npm": "mini-trellis",
 			"tracks": [
-				{ "name": "main", "branch": "main", "baseline": "1ad8ead22f00fdee76659435042ecf60bdb710f3", "ref": "v0.3.6", "date": "2026-11-06" }
+				{ "name": "main", "branch": "main", "baseline": "d8f433c3bd3f9aef9e452ad53d58a9bdc5aa37bd", "ref": "v0.4.6", "date": "2026-12-08" }
 			],
 			"paths": [
 				"packages/cli/src/templates/pi/",
