@@ -248,8 +248,8 @@
 			"track": {
 				"tags": "v*"
 			},
-			"commit": "60bfde29e199220bb864ce13360cf6b5dcd80695",
-			"version": "0.8.3",
+			"commit": "16ab1f964b9f269f335f150d1799abb7c24568c9",
+			"version": "0.9.1",
 			"license": "MIT",
 			"dest": "vendor/pi-context-view",
 			"include": [
@@ -406,8 +406,8 @@
 			"track": {
 				"tags": "v*"
 			},
-			"commit": "8d77e1712fb06fd14444cc648686f1d5655e28a8",
-			"version": "1.10.0",
+			"commit": "39d5bdcf34db54e944facac5cf6e8b03db5e2b99",
+			"version": "1.10.1",
 			"license": "MIT",
 			"dest": "vendor/betterleaks-rules",
 			"include": [
