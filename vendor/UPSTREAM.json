@@ -127,8 +127,8 @@
 			"track": {
 				"tags": "v*"
 			},
-			"commit": "ce6d3530410812ca504ec294995581a52170f9e1",
-			"version": "2.15.0",
+			"commit": "a410e921cdfb883cea421aad5ebc480a5a06b763",
+			"version": "2.16.0",
 			"license": "MIT",
 			"dest": "vendor/rpiv-todo",
 			"include": [
@@ -146,9 +146,10 @@
 				"**/test-fixtures.ts"
 			],
 			"localChanges": [
-				"todo.ts, tool/types.ts: guidelines condensed from 9 rules to 2 and the description/field texts shortened; batch create (tasks[], v2.15) is a clause in the tool description plus one item-field description instead of a ninth guideline and long field texts; behavior unchanged.",
+				"todo.ts, tool/types.ts: guidelines condensed from 9 rules to 2 and the description/field texts shortened; batch create (tasks[], v2.15) is a clause in the tool description plus one item-field description instead of a ninth guideline and long field texts; the required-action line v2.16 added to the schema is one short sentence pointing at the tool description; behavior unchanged.",
 				"tool/types.ts, state/state-reducer.ts: owner and metadata removed from the tool schema (top level and tasks[] items) and from the update error text; Task, replay, and the reducer still accept them, so older sessions that set them replay unchanged.",
-				"tool/types.ts, todo.ts: blockedBy / addBlockedBy / removeBlockedBy and includeDeleted removed from the tool schema and the description; the reducer and replay still accept them. The declaration drops from about 1.8k to 1.2k characters; in the preset's benchmark no run set any of them."
+				"tool/types.ts, todo.ts: blockedBy / addBlockedBy / removeBlockedBy and includeDeleted removed from the tool schema and the description; the reducer and replay still accept them. The declaration drops from about 1.8k to 1.2k characters; in the preset's benchmark no run set any of them.",
+				"Not taken from upstream a410e92 (2.16.0, #323): the heading-row click that collapses and expands the overlay. The panel stays keyboard-only (collapseKey) and registers no mouse handler, so a click on the heading keeps whatever the transcript does with it."
 			]
 		},
 		"rpiv-ask-user-question": {
@@ -157,8 +158,8 @@
 			"track": {
 				"tags": "v*"
 			},
-			"commit": "ce6d3530410812ca504ec294995581a52170f9e1",
-			"version": "2.15.0",
+			"commit": "a410e921cdfb883cea421aad5ebc480a5a06b763",
+			"version": "2.16.0",
 			"license": "MIT",
 			"dest": "vendor/rpiv-ask-user-question",
 			"include": [
@@ -185,8 +186,8 @@
 			"track": {
 				"tags": "v*"
 			},
-			"commit": "ce6d3530410812ca504ec294995581a52170f9e1",
-			"version": "2.15.0",
+			"commit": "a410e921cdfb883cea421aad5ebc480a5a06b763",
+			"version": "2.16.0",
 			"license": "MIT",
 			"dest": "vendor/rpiv-config",
 			"include": [
