@@ -26,11 +26,12 @@ A summary of the project itself (its purpose, what works today, its main parts) 
 - Specs live in `.trellis/spec/<layer>/` (monorepos: `.trellis/spec/<package>/<layer>/`); cross-cutting thinking guides in `.trellis/spec/guides/`.
 - Read the layer's `index.md` first. Extend the file that already covers the topic; create a new file only for a new topic.
 - Every spec file is linked from its layer `index.md` with one line saying when to read it. Add the line when you add a file.
-- Edit the existing rule if the new knowledge replaces it. Never leave two versions of the same rule.
+- Edit the existing rule if the new knowledge replaces it. Never leave two versions of the same rule: when a finding in a research note becomes the rule, the note keeps a short status line and a link to the spec, not a second copy of the text.
 
 ## How to write it
 
 - One concrete rule per heading. State it as an instruction.
+- Keep the condition with the rule it limits: "when X, do not Y" is not "never Y", and the same holds for exceptions and for what the user left unconfirmed.
 - Add **Why**: the failure it prevents, in one or two sentences.
 - Add a short correct example and, when it is easy to get wrong, the wrong version next to it.
 - When the rule is a contract, write the contract: function or command signature, required fields, error behavior, the test that guards it.
@@ -65,7 +66,9 @@ Then record the rule from step 3 as above. The analysis itself goes in your repl
 
 ## Finish
 
-Open the changed spec file again and hold the rule against what was actually settled: its scope, its exceptions, and every "not" and "never". Fix any drift before you call it done; a rule you only meant to write, or one that sits only in the journal, is not saved.
+Reread the changed section and hold the rule against what was actually settled: its scope, its exceptions, and every "not" and "never". One read is enough — the tool result that wrote the line counts when it shows the saved text. Fix any drift before you call it done; a rule you only meant to write, or one that sits only in the journal, is not saved.
+
+If the work made a README line, a docs page, or a spec no longer true — including one that says a behavior is planned or not implemented — correct that line now, in the same turn. That is maintenance, not a new rule: it needs no separate request and no journal entry.
 
 If the work renamed or moved files or symbols, search `.trellis/spec/` for the old names, `paths:` globs included, and update just those references: a glob that matches nothing stops attaching its spec without any warning.
 

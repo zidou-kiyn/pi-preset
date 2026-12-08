@@ -1,11 +1,15 @@
 ---
 name: trellis-journal
-description: Append a session entry to the developer journal in .trellis/workspace/. Use when the user asks to record the session, or after finishing a task.
+description: Append a session entry to the developer journal in .trellis/workspace/. Use when the user asks to record the session, or for a milestone or handoff worth finding by date.
 ---
 
 # Record a journal entry
 
-The journal is the project's memory of what happened: one entry per piece of finished work, read when picking the work up again.
+The journal is the project's memory of what happened: dated entries about finished work, read when picking it up again.
+
+## When to write one
+
+Write an entry when the user asks for one, or when a milestone or a handoff is worth finding by date. What is done, what is next, and how the tests ran belong in the reply or the task's plan, not here. A rule the user confirmed is not a journal entry either: it goes to spec or to the research note that owns it, because the journal records what happened, not what must hold.
 
 ## What to write
 
