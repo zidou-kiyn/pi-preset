@@ -20,7 +20,7 @@ pi
 
 Releases are git tags `vX.Y.Z` with the same version in `package.json`; trellis-lite and the vendored extensions have no versions of their own and follow the preset's. The installed `packages[]` entry still follows the default branch (see [Git ref semantics](setup.md#git-ref-semantics)), so tags are for comparing machines, not for pinning. `/pi-preset` shows the installed version and commit in its title, e.g. `pi-preset 0.3.0 (abc1234)`.
 
-The pi packages are `peerDependencies: "*"` (any pi a user runs provides them) and exact `devDependencies` (currently 1.8.0, the host `npm test` runs against). Bump the devDependencies deliberately after reading pi's changelog for breaking changes: a pi change that removes an export the vendored code imports breaks at load, and the tests only catch it if they run against that pi.
+The pi packages are `peerDependencies: "*"` (any pi a user runs provides them) and exact `devDependencies` (currently 1.10.0, the host `npm test` runs against). Bump the devDependencies deliberately after reading pi's changelog for breaking changes: a pi change that removes an export the vendored code imports breaks at load, and the tests only catch it if they run against that pi.
 
 ```bash
 npm run release -- minor    # or patch / major / X.Y.Z; needs a clean tree, runs npm test, commits "release: vX.Y.Z", tags it
