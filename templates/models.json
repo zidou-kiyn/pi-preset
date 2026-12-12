@@ -10,12 +10,14 @@
         "supportsOpenAIGrammarTools": true,
         "supportsMidConvoSystemMessages": true,
         "supportsAdditionalTools": true,
-        "supportsToolSearch": true
+        "supportsToolSearch": true,
+        "supportsExplicitPromptCacheMode": true,
+        "supportsMidConvoEffort": true
       },
       "models": [
         {
-          "id": "gpt-6.2-astra",
-          "name": "GPT-6.2 Astra",
+          "id": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra",
           "reasoning": true,
           "input": [
             "text",

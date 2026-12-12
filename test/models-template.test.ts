@@ -31,7 +31,7 @@ const TEMPLATE_LEVELS = {
 	"openai-proxy/gpt-6.2-sol": "high",
 	"openai-proxy/gpt-6.1-terra": "high",
 	"openai-proxy/gpt-6-luna": "max",
-	"openai-proxy/gpt-6.2-astra": "high",
+	"openai-proxy/gpt-6.3-astra": "high",
 };
 
 function makeDir(): string {
@@ -125,14 +125,14 @@ test("the shipped template carries the subscription catalog", () => {
 		providers: Record<string, { models: { id: string; contextWindow: number; thinkingLevelMap?: Record<string, string | null> }[] }>;
 	};
 	const ids = (provider: string) => document.providers[provider]!.models.map((model) => model.id);
-	assert.deepEqual(ids("openai-proxy"), ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"]);
+	assert.deepEqual(ids("openai-proxy"), ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"]);
 	assert.deepEqual(ids("anthropic-proxy"), ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
 	assert.deepEqual(ids("deepseek-proxy"), ["deepseek-flash"]);
 	const model = (provider: string, id: string) => document.providers[provider]!.models.find((entry) => entry.id === id)!;
 	// Keep the preset's 500k subscription-relay window for every GPT model.
 	assert.equal(model("openai-proxy", "gpt-6.2-sol").contextWindow, 500000);
 	assert.equal(model("openai-proxy", "gpt-6.1-terra").contextWindow, 500000);
-	assert.equal(model("openai-proxy", "gpt-6.2-astra").contextWindow, 500000);
+	assert.equal(model("openai-proxy", "gpt-6.3-astra").contextWindow, 500000);
 	assert.equal(model("openai-proxy", "gpt-6-luna").contextWindow, 500000);
 	// Terra, unlike Sol, can turn reasoning off.
 	assert.equal(model("openai-proxy", "gpt-6.1-terra").thinkingLevelMap?.off, "none");
@@ -140,12 +140,15 @@ test("the shipped template carries the subscription catalog", () => {
 });
 
 test("the upgraded models carry current prices, limits, and reasoning compatibility", () => {
-	const providers = loadModelsTemplate().document.providers as Record<string, { models: Record<string, unknown>[] }>;
+	const providers = loadModelsTemplate().document.providers as Record<
+		string,
+		{ models: Record<string, unknown>[]; compat?: Record<string, unknown> }
+	>;
 	const model = (provider: string, id: string) => providers[provider]!.models.find((entry) => entry.id === id)!;
-	const astra = model("openai-proxy", "gpt-6.2-astra");
+	const astra = model("openai-proxy", "gpt-6.3-astra");
 	const sol = model("openai-proxy", "gpt-6.2-sol");
 	const fable = model("anthropic-proxy", "claude-fable-5-2");
-	assert.equal(astra.name, "GPT-6.2 Astra");
+	assert.equal(astra.name, "GPT-6.3 Astra");
 	assert.equal(sol.name, "GPT-6.2 Sol");
 	assert.equal(fable.name, "Claude Fable 5.2");
 	for (const entry of [astra, sol, fable]) {
@@ -169,6 +172,18 @@ test("the upgraded models carry current prices, limits, and reasoning compatibil
 		tiers: [{ inputTokensAbove: 272000, input: 4, output: 15, cacheRead: 0.2, cacheWrite: 5 }],
 	});
 	assert.deepEqual(fable.cost, { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 });
+	// Thinking-level changes go out as configuration updates and the cache TTL
+	// explicitly, both of which keep the cached prefix.
+	assert.deepEqual(providers["openai-proxy"]!.compat, {
+		supportsDeveloperRole: true,
+		supportsStrictMode: true,
+		supportsOpenAIGrammarTools: true,
+		supportsMidConvoSystemMessages: true,
+		supportsAdditionalTools: true,
+		supportsToolSearch: true,
+		supportsExplicitPromptCacheMode: true,
+		supportsMidConvoEffort: true,
+	});
 });
 
 test("base URLs are validated and trailing slashes dropped", () => {
@@ -324,19 +339,19 @@ test("the masked input never renders what was typed", () => {
 test("template thinking levels fill only models without one and never replace the user's", async () => {
 	const dir = makeDir();
 	try {
-		const mine = { "anthropic-proxy/claude-fable-5-2": "xhigh", "openai-proxy/gpt-6.2-astra": "low" };
+		const mine = { "anthropic-proxy/claude-fable-5-2": "xhigh", "openai-proxy/gpt-6.3-astra": "low" };
 		writeFileSync(join(dir, "settings.json"), JSON.stringify({ modelThinkingLevels: mine }));
 		const first = await run(dir, { selects: ["keep", "anthropic-proxy", "claude-opus-5-5"] });
 		assert.deepEqual(readJson(join(dir, "settings.json")).modelThinkingLevels, { ...TEMPLATE_LEVELS, ...mine });
 		const firstLines = first.recorded.confirmLines.flat();
 		assert.ok(!firstLines.some((line) => line.includes("modelThinkingLevels.anthropic-proxy/claude-fable-5-2")));
-		assert.ok(!firstLines.some((line) => line.includes("modelThinkingLevels.openai-proxy/gpt-6.2-astra")));
+		assert.ok(!firstLines.some((line) => line.includes("modelThinkingLevels.openai-proxy/gpt-6.3-astra")));
 
-		writeFileSync(join(dir, "settings.json"), JSON.stringify({ modelThinkingLevels: { "openai-proxy/gpt-6.2-astra": "low" } }));
+		writeFileSync(join(dir, "settings.json"), JSON.stringify({ modelThinkingLevels: { "openai-proxy/gpt-6.3-astra": "low" } }));
 		const second = await run(dir, { selects: ["keep", "anthropic-proxy", "claude-opus-5-5"] });
 		assert.deepEqual(readJson(join(dir, "settings.json")).modelThinkingLevels, {
 			...TEMPLATE_LEVELS,
-			"openai-proxy/gpt-6.2-astra": "low",
+			"openai-proxy/gpt-6.3-astra": "low",
 		});
 		assert.ok(
 			second.recorded.confirmLines.flat().some((line) => line.includes('modelThinkingLevels.anthropic-proxy/claude-fable-5-2: unset -> "high"')),
