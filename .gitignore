@@ -1,0 +1,10 @@
+node_modules/
+*.tmp
+*.preset-bak
+__pycache__/
+*.egg-info/
+build/
+bench/agents/
+bench/.cache/
+bench/work/
+bench/results/

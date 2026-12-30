@@ -1,0 +1,295 @@
+{
+	"$comment": "Upstream of every vendored extension. Managed by scripts/upstream.mjs (status / diff / pull / check). commit = the upstream commit vendor/<dest> is based on; localChanges = what this repository changed on top of it.",
+	"packages": {
+		"pi-patty-bg-tasks": {
+			"repo": "https://github.com/patty-io/pi-patty-bg-tasks",
+			"path": "",
+			"track": {
+				"branch": "main"
+			},
+			"commit": "697010eaa88ca1b861fce554a149a5f019a7439a",
+			"version": "2.0.0",
+			"license": "MIT",
+			"dest": "vendor/pi-patty-bg-tasks",
+			"include": [
+				"index.ts",
+				"src/**",
+				"package.json",
+				"LICENSE",
+				"README.md"
+			],
+			"localChanges": [
+				"Vendored from the unreleased v2.0.0 on main (npm still ships 1.1.6).",
+				"spawn.ts/bash.ts: a foreground command keeps its child ref'd, so headless `pi -p` no longer exits on the first bash call; it is unref'd once it moves to the background.",
+				"src/__tests__/preset-local.test.ts (new): tests for both changes, including a headless keepAlive repro.",
+				"tools/bash.ts, output.ts, types.ts: a foreground command reports an empty partial result at once and streams its log from the start every 250ms (upstream: nothing for 2s, then 1s polls), so pi's bash renderer shows the live Elapsed clock and output for quiet commands too.",
+				"registry.ts, spawn.ts, monitor-ws.ts: job logs go to a per-user <tmpdir>/pi-bg-<uid> directory (0700, owner and symlink checked) with 0600 files; upstream used a shared world-readable /tmp/pi-bg that any local user could read or pre-create.",
+				"shell.ts (new), spawn.ts, monitor-source.ts, tools/{bash,bash-bg,monitor}.ts: `command` spawns run in the shell from pi's exported getShellConfig with the session's shellPath (pi.getSettings(): project .pi/settings.json over the global file), writing the command to stdin for commandTransport \"stdin\" shells; upstream ran `bash -c` through a PATH lookup, which ignored shellPath and on Windows with WSL picked C:\\Windows\\System32\\bash.exe ahead of Git Bash, which exits 1 with an empty log when detached with file output, so every bash / bash_bg / monitor call returned \"(no output yet)\". `file` spawns (agent_bg) are unchanged.",
+				"spawn.ts: killProcessTree kills the whole tree on Windows with System32 taskkill /F /T (process.kill(-pid) has no process groups there and only the shell died); POSIX is unchanged. Children get windowsHide.",
+				"src/__tests__/shell.test.ts (new): shellPath is used by spawn and by bash / monitor, stdin transport, a simulated Windows PATH with System32\\bash.exe first, and taskkill.",
+				"shell.ts, spawn.ts: pi 1.8's third command transport. Windows Git Bash now gets `bash -c` with a wrapper that reads the command from PI_BASH_COMMAND, because the Cygwin runtime cuts a quoted command line past about 8KB; upstream's spawn (and ours, which only handled argv and stdin) appended the command to the wrapper's args, leaving the variable unset, so every bash / monitor / agent_bg call failed after ~80ms with \"the command was not passed in PI_BASH_COMMAND\", the command text becoming the wrapper's $0. resolveShellInvocation returns `env` for that transport and spawnWithFileOutput merges it into the child's environment. The variable name is read from pi's exported SHELL_COMMAND_ENV_VAR off the module rather than imported by name, so a host older than 1.8 (which does not export it and has no such transport) still loads the extension. src/__tests__/shell.test.ts runs pi's wrapper verbatim through spawn and skips that case on a host without the transport; the two Windows assertions follow whatever transport the host reports.",
+				"tools/{agent-bg,bash-params,jobs,monitor}.ts: `Type` comes from `typebox` instead of `@earendil-works/pi-ai`, which stopped re-exporting it in 1.5.0 (1.4.0 still did). On any pi 1.5 or newer the old import made these four modules fail to load, taking the whole tools set with them, so no bash / monitor / agent_bg registered. The schema builder is typebox's own either way, and pi ships typebox at runtime; jobs.ts keeps `StringEnum` from pi-ai, which is still exported.",
+				"check-in.ts (new), types.ts, lifecycle.ts, tools/{bash,bash-params,agent-bg,jobs}.ts: bash and agent_bg take expected_seconds; a background job still running past it (then 2x, 4x, at least 30s apart; default PI_PRESET_BG_CHECK=300, off disables) sends the agent a statusless <task-notification> check-in with elapsed time, last output change, and log tail (steer + triggerTurn). A jobs attach following the job returns with the check-in instead and leaves the completion notification armed. Upstream only warned for y/n-style prompt tails, so a job that never exits left the agent waiting and an attach held the turn until Esc. src/__tests__/check-in.test.ts (new).",
+				"tools/jobs.ts: attach holds the event loop while it waits (a ref'd no-op interval); every job and timer is unref'd, so headless pi -p exited mid-attach and orphaned the job.",
+				"agent-bg.ts: context=fresh sends only the task instead of copying parent-session excerpts. Keep this option until upstream can request fresh contexts for independent reviews.",
+				"timeout-policy.ts: use upstream 120-second default without a cap. Tests cover the policy and child context."
+			]
+		},
+		"pi-workspace-history": {
+			"repo": "https://github.com/wcldyx/pi-workspace-history",
+			"path": "",
+			"track": {
+				"branch": "main"
+			},
+			"commit": "319ec4b9542fa75e72b76772a75e9bf8d8acc451",
+			"version": "0.5.4",
+			"license": "MIT",
+			"dest": "vendor/pi-workspace-history",
+			"include": [
+				".pi/extensions/workspace-history.ts",
+				"package.json",
+				"LICENSE",
+				"README.md",
+				"CHANGELOG.md"
+			],
+			"localChanges": []
+		},
+		"pi-wtf": {
+			"repo": "https://github.com/travisp/pi-wtf",
+			"path": "",
+			"track": {
+				"tags": "v*"
+			},
+			"commit": "d8ee31a40d5f66a4a69142aa5a984c3c7fbdc401",
+			"version": "0.4.0",
+			"license": "MIT",
+			"dest": "vendor/pi-workspace-history/wtf",
+			"include": [
+				"index.ts",
+				"src/**",
+				"package.json",
+				"LICENSE",
+				"README.md",
+				"CHANGELOG.md"
+			],
+			"localChanges": [
+				"Lives inside vendor/pi-workspace-history: /fuck rewinds through navigateTree, which workspace-history intercepts to offer restoring the files too."
+			]
+		},
+		"pi-better-compaction": {
+			"repo": "https://github.com/lll9p/pi-better-compaction",
+			"path": "",
+			"track": {
+				"branch": "main"
+			},
+			"commit": "724f91cd10795d005f0f00e0c399f94f9d03ad93",
+			"version": "0.7.4",
+			"license": "MIT",
+			"dest": "vendor/pi-better-compaction",
+			"include": [
+				"index.ts",
+				"src/**",
+				"package.json",
+				"LICENSE",
+				"README.md"
+			],
+			"exclude": [
+				"**/*.test.ts"
+			],
+			"localChanges": []
+		},
+		"pi-fff": {
+			"repo": "https://github.com/dmtrKovalenko/fff",
+			"path": "packages/pi-fff",
+			"track": {
+				"tags": "v*"
+			},
+			"commit": "a0ad633f6a2657752dab89b4819249a3115faaf6",
+			"version": "0.12.1",
+			"license": "MIT",
+			"dest": "vendor/pi-fff",
+			"include": [
+				"src/**",
+				"pi-fff.schema.json",
+				"package.json",
+				"README.md"
+			],
+			"rootFiles": [
+				"LICENSE"
+			],
+			"localChanges": [
+				"Only the TypeScript extension is vendored; the native search library stays an npm dependency (@ff-labs/fff-node, pinned in the root package.json).",
+				"src/index.ts: mark @ as the completion trigger for pi 1.11+, guard leading ! against shell mode and quote paths containing whitespace."
+			]
+		},
+		"rpiv-todo": {
+			"repo": "https://github.com/juicesharp/rpiv-mono",
+			"path": "packages/rpiv-todo",
+			"track": {
+				"tags": "v*"
+			},
+			"commit": "a410e921cdfb883cea421aad5ebc480a5a06b763",
+			"version": "2.16.0",
+			"license": "MIT",
+			"dest": "vendor/rpiv-todo",
+			"include": [
+				"*.ts",
+				"state/**",
+				"tool/**",
+				"view/**",
+				"locales/**",
+				"package.json",
+				"LICENSE",
+				"README.md"
+			],
+			"exclude": [
+				"**/*.test.ts",
+				"**/test-fixtures.ts"
+			],
+			"localChanges": []
+		},
+		"rpiv-config": {
+			"repo": "https://github.com/juicesharp/rpiv-mono",
+			"path": "packages/rpiv-config",
+			"track": {
+				"tags": "v*"
+			},
+			"commit": "a410e921cdfb883cea421aad5ebc480a5a06b763",
+			"version": "2.16.0",
+			"license": "MIT",
+			"dest": "vendor/rpiv-config",
+			"include": [
+				"index.ts",
+				"config.ts",
+				"package.json",
+				"README.md"
+			],
+			"rootFiles": [
+				"LICENSE"
+			],
+			"localChanges": [
+				"Shared library for the two rpiv extensions; resolved through a file: dependency in the root package.json."
+			]
+		},
+		"pi-web-search": {
+			"repo": "https://github.com/ttttmr/pi-web-search",
+			"path": "",
+			"track": {
+				"branch": "main"
+			},
+			"commit": "a891147a796dd593a1b44827fbda755f220df614",
+			"version": "2.0.0",
+			"license": "MIT",
+			"dest": "vendor/pi-web-search",
+			"include": [
+				"src/**",
+				"package.json",
+				"README.md"
+			],
+			"localChanges": []
+		},
+		"pi-apply-patch": {
+			"repo": "https://github.com/code-yeongyu/pi-apply-patch",
+			"path": "",
+			"track": {
+				"branch": "main"
+			},
+			"commit": "f5894a26ee24dee8598ceb7f95d79276764efb57",
+			"version": "0.1.4",
+			"license": "MIT",
+			"dest": "vendor/pi-apply-patch",
+			"include": [
+				"src/**",
+				"package.json",
+				"LICENSE",
+				"NOTICE",
+				"README.md",
+				"CHANGELOG.md"
+			],
+			"localChanges": [
+				"package.json: typebox moved from dependencies to peerDependencies (pi provides it; the bundled copy triggered a startup warning)."
+			]
+		},
+		"pi-context-view": {
+			"repo": "https://github.com/dimk90/pi-context-view",
+			"path": "",
+			"track": {
+				"tags": "v*"
+			},
+			"commit": "eecfcb753c51cc8444b507d350c58a43283afc60",
+			"version": "0.11.1",
+			"license": "MIT",
+			"dest": "vendor/pi-context-view",
+			"include": [
+				"src/**",
+				"web/**",
+				"package.json",
+				"LICENSE",
+				"README.md"
+			],
+			"localChanges": []
+		},
+		"termius-mcp": {
+			"repo": "https://github.com/MiaM1ku/termius-mcp",
+			"path": "",
+			"track": {
+				"tags": "v*"
+			},
+			"commit": "5d759a2a552fa7acc09f52ee19530eaaef6a950f",
+			"version": "3.2.0",
+			"license": "BSD-3-Clause",
+			"dest": "vendor/termius-mcp",
+			"include": [
+				"termius/**",
+				"tests/unit/**",
+				"setup.py",
+				"pyproject.toml",
+				"MANIFEST.in",
+				"LICENSE",
+				"AUTHORS",
+				"README.md",
+				"dev-requirements.txt",
+				"constraints.txt"
+			],
+			"localChanges": [
+				"mcp/tools.py: no tool takes or returns a secret. login, login_complete, and logout are removed (sign-in is /termius login in pi, through json_login.py); sync has no password argument; inventory lists snippet labels only.",
+				"mcp/tools.py + redact.py (new): every tool result and error is scrubbed of vault secrets (identity passwords, key passphrases, private keys, the vault password) and any PEM private key block.",
+				"core/ssh_exec.py + core/host_keys.py: pin keys per hop on first use in ~/.termius/known_hosts (TERMIUS_KNOWN_HOSTS). A change requires a TUI decision before authentication, bound to this handshake over an authenticated loopback channel. No approval through MCP arguments. Upstream used AutoAddPolicy.",
+				"json_login.py (new) + main.py: `termius login-json` reads one JSON request on stdin (email / google / status / logout) and answers otp_required / approve_required, so pi can drive sign-in without argv, env, or the model.",
+				"mcp/server.py, sync.py, vault.py: messages point at /termius login instead of the removed login tool.",
+				"tests/unit: login-tool tests replaced; preset_local_test.py (new) covers the changes above.",
+				"json_login.py: a successful sign-in pulls the inventory with the password it was given (a failed pull is reported, not fatal); new `sync` action pulls with the remembered vault password. mcp/tools.py: `status` pulls once when signed in but never synced. Upstream signed in without syncing, so status showed 0 hosts until a host tool ran.",
+				"Jump hosts and proxies: transformers/many.py keeps Termius hostchain_set on the ssh_config rows (local-only `host_chain` field, never pushed); ssh_merge.get_jump_route resolves host and group chains (a first jump host's own chain first, loops refused); ssh_exec.connect_host chains paramiko connections over direct-tcpip channels, each hop with its own credentials and pinned key; core/proxy.py adds SOCKS5/SOCKS4/HTTP CONNECT for hosts without a chain (TERMIUS_MCP_PROXY from pi's /termius proxy, else ALL_PROXY/HTTPS_PROXY/HTTP_PROXY with NO_PROXY). host shows jump_hosts, proxy, and ssh -J; exec reports its route.",
+				"mcp/server.py: a watchdog thread exits the server once its client process is gone (parent changes), so a request in progress (a long exec) no longer keeps the server and its SSH connections alive after pi was killed. It runs next to upstream's threaded StdioServer (3.2.0), which on end of stdin waits for running calls, each capped by its own timeout.",
+				"core/ssh_exec.py, ssh_files.py (3.2.0 merge): upstream's whole-call deadline, polling reader, and cancel token are combined with the local pinned host keys, jump host chains, and proxies. Every hop is resolved to a plain SshTarget under runtime.lock (connect_host(target, route=[SshTarget, ...], cancel, deadline); run_file_action takes route too); each hop's connect stages are capped by the call deadline and registered with the cancel token, so a timeout or cancel closes the whole chain. Upstream 3.2.0 still uses AutoAddPolicy and has no route.",
+				"core/host_keys.py + setup.py: filelock serializes atomic pin updates across MCP and login-json processes. json_login.py exposes saved fingerprints and conditional removal to the menu only; connection tests show the negotiated key at each hop.",
+				"mcp/tools.py: _ssh_target_for returns (target, route); call_tool also holds runtime.lock while it reads the vault secrets for redaction.",
+				"tests/unit: route_test.py moved to SshTarget hops and adds a cancel mid-chain, deadline-capped hops, and exec resolving the chain then running without the lock; upstream tools_test.py's fake run_host_command accepts route; preset_local_test.py skips parsing its fixture key, which is now parsed before the (mocked) SSH call.",
+				"policy.py (new): per-host settings from pi's /termius, read from config.json (TERMIUS_MCP_POLICY) whenever it changes, failing closed when unreadable. hosts.<cloud id>.level == off hides a host from hosts (reported as hidden) and refuses host/exec/files with host_disabled; it still works as a jump host. Route modes termius / termius-proxy / direct / proxy, globally and per host, plus a per-host proxy URL; a route that needs a missing proxy is route_unavailable, never a direct fallback.",
+				"core/ssh_exec.py: connect_host takes the first-connection proxy explicitly (AUTO_PROXY keeps the old rule) and reports each connected hop through on_stage; run_host_command and ssh_files.run_file_action pass proxy through; files results carry route. mcp/tools.py: _ssh_target_for returns (target, hops, proxy) along the host's route; host rows carry cloud_id, tags, and route; hosts and the query filter cover tags; tool descriptions mention access levels, hidden hosts, and routes.",
+				"json_login.py: `hosts` lists every host for pi's menu (disabled ones too, with the cloud ids its route goes through, optional pull when older than 10 minutes) and `test` connects along a host's route hop by hop, authenticating and running nothing; neither returns a secret. tests/unit/policy_test.py (new) covers policy.py, routes, disabled hosts, and both actions; the fake run_host_command in route_test.py and tools_test.py accepts proxy.",
+				"Not taken from upstream v3.3.0-v3.3.1 (ae0e83f): the macOS Touch ID unlock (touch_id.py, the touch-id envelope KDF in keychain.py, `termius enable-touch-id`, and a Runtime() built on the first tool call with the prompt shared across concurrent calls) and upstream's own SSH host-key verification, which 3.3.1 reverts before release: e1fab5c added ssh_host_keys.py and 173521f restored AutoAddPolicy, so the net change is nothing. Touch ID is macOS-only, needs the age and age-plugin-se binaries, and would prompt on the first tool call inside pi, which /termius cannot answer; our pinned known_hosts stays the only host-key check. The ToolError mapping added to _run_call is already covered by handle_rpc.",
+				"keychain.py, runtime.py, cli.py, json_login.py: retain existing backends, require explicit opt-in before a new file fallback, expose the selected backend without secrets. Do not copy keychain credentials on failure. Tests use an isolated backend.",
+				"constraints.txt: pin runtime dependencies for both uv and pip; refresh and retest when setup.py changes."
+			]
+		},
+		"betterleaks-rules": {
+			"repo": "https://github.com/betterleaks/betterleaks",
+			"path": "",
+			"track": {
+				"tags": "v*"
+			},
+			"commit": "bc75d2b1c15aa90276023ec7fd4c61ef5853af76",
+			"version": "2.0.3",
+			"license": "MIT",
+			"dest": "vendor/betterleaks-rules",
+			"include": [
+				"config/betterleaks.toml",
+				"LICENSE"
+			],
+			"localChanges": [
+				"None: the rule file is read as is by src/secret-redact/rules.ts, which converts the Go RE2 patterns to JavaScript at load time. Validation (live HTTP checks) and the token-ratio filter are not used."
+			]
+		}
+	}
+}

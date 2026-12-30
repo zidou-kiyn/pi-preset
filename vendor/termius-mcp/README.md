@@ -1,0 +1,363 @@
+# Termius MCP
+
+[English](README.md) · [简体中文](README.zh-CN.md)
+
+stdio MCP server for [Termius](https://termius.com/) Cloud.
+
+Repository: [MiaM1ku/termius-mcp](https://github.com/MiaM1ku/termius-mcp).
+
+`termius` with no arguments is the MCP server. An MCP client starts that
+binary with no args. The process speaks newline-delimited JSON-RPC on
+stdin/stdout (MCP stdio). It negotiates `protocolVersion` `2025-11-25` or
+`2025-06-18` (echoes the client when supported). Login, vault sync, host
+lookup, SSH exec, and SFTP file transfer are tools.
+
+`termius login` signs in from a terminal. Use it for Google SSO, email and
+password, and OTP.
+
+This tree talks to **Termius desktop 10.0.6** APIs (DeviceToken, SRP / gRPC
+login, RNCryptor v3 and Sodium v4/v5, `v4/terminal/sync/`).
+
+## Install
+
+Python 3.9+ is required.
+The PyPI name is `termius-mcp`. The official Termius CLI already uses `termius`.
+After install, the command is still `termius`.
+
+```bash
+pip install termius-mcp
+```
+
+On Debian/Ubuntu (PEP 668) use a venv or `pipx`:
+
+```bash
+pipx install termius-mcp
+```
+
+From a git clone:
+
+```bash
+python3 -m venv ~/.local/share/termius-mcp
+~/.local/share/termius-mcp/bin/pip install -U pip
+~/.local/share/termius-mcp/bin/pip install -e .
+ln -sf ~/.local/share/termius-mcp/bin/termius ~/.local/bin/termius
+```
+
+Point the MCP client at that binary. Do not pass `mcp` or other args.
+Do not pass `login` in the MCP client `args` list.
+
+Claude / generic (`contrib/mcp/termius.mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "termius": {
+      "command": "termius",
+      "args": []
+    }
+  }
+}
+```
+
+Codex (`contrib/mcp/codex.toml`, merge into `~/.codex/config.toml`):
+
+```toml
+[mcp_servers.termius]
+command = "termius"
+args = []
+startup_timeout_sec = 30.0
+tool_timeout_sec = 60.0
+```
+
+Pi / OMP (`~/.omp/agent/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "termius": {
+      "type": "stdio",
+      "command": "termius",
+      "args": []
+    }
+  }
+}
+```
+
+Restart the MCP client after you edit the config. `connecting [stdio]` is the
+handshake. It becomes connected when `initialize` succeeds. Sign in with
+`termius login` (or `/termius login` in pi) before or after that; no MCP
+tool signs in.
+
+Timeouts and cancellation:
+
+- The `timeout` argument of `exec` and `files` caps the whole call, connect
+  included. The default is 60 seconds.
+- When `exec` times out, the server closes the SSH connection. The result
+  has `timed_out: true`, `exit_code: null`, and the output read so far. A
+  remote process that does not write output can keep running.
+- Output longer than 200000 characters per stream keeps its start and its
+  end, with a marker for the cut middle, and the result has
+  `truncated: true`.
+- When `files` times out, the call fails. Pass a larger `timeout` for a big
+  `get` or `put`.
+- Each tool call runs in its own thread. A long `exec` does not block
+  `status` or other calls.
+- When the client sends `notifications/cancelled`, the server closes the SSH
+  connection of that call and sends no response.
+- When a `tools/call` request carries `_meta.progressToken`, the server
+  sends `notifications/progress` every 15 seconds until it answers. Clients
+  that restart their request timeout on progress (pi does) keep waiting for
+  an `exec` or `files` call with a larger `timeout`.
+- A client that does not send a progress token, or does not restart its
+  timeout on progress, needs a tool timeout higher than the largest
+  `timeout` that you pass. Otherwise the client cancels the call first. For
+  example, Codex `tool_timeout_sec = 60.0` cancels an `exec` with
+  `timeout: 180` after 60 seconds.
+
+Optional environment variables:
+
+| Variable | Purpose |
+| --- | --- |
+| `TERMIUS_VAULT_PASSWORD` | Vault encryption password (preferred over the remember file) |
+| `TERMIUS_SYNC_TTL` | Seconds before an automatic pull in `exec`, `files`, and `inventory`. Default `300`. `0` pulls on every read. `hosts` and `host` pull when their cache is older than 600 seconds. Every tool falls back to the local cache if the pull fails. |
+| `TERMIUS_KEYRING` | Before selection, `1` requests a keychain probe and `0` skips it. Neither grants file consent or overrides a saved backend. |
+| `TERMIUS_SECRETS_KEY` | Passphrase that seals `~/.termius/secrets` instead of the machine id. Set this in a container so a new container can read the same file. |
+
+## First-time setup
+
+Sign in from a terminal, then start the MCP client.
+
+### Terminal login
+
+```bash
+termius login
+```
+
+The command prompts for `google` or `email` when stdin is a TTY.
+You can also pass the method:
+
+```bash
+termius login google
+termius login email -u you@example.com
+```
+
+Google:
+
+1. Open the printed `https://account.termius.com/sso/desktop?...` URL.
+2. Sign in with Google.
+3. When the browser asks to open Termius, decline. Get the
+   `termius://app/continue-sso?...` URL with the script in
+   [Get the callback URL](#get-the-callback-url).
+4. Paste that URL.
+5. Enter the vault encryption password from the Termius app. This is not
+   the Google password.
+6. If 2FA is on, enter the OTP from your authenticator app. Termius does not
+   send it by email.
+
+Email:
+
+1. Enter the Termius email if you did not pass `-u`.
+2. Enter the vault / account password.
+3. If 2FA is on, enter the OTP from your authenticator app.
+
+#### Get the callback URL
+
+The page sets `window.location` to the `termius://` URL. It has no link to
+copy. Build the URL from the page state instead:
+
+1. Stay on the "Redirecting to Termius" page.
+2. Open the JavaScript console. In Safari, turn on Settings > Advanced >
+   "Show features for web developers", then press Option-Command-C.
+3. Paste this script and press Return:
+
+   ```js
+   (async () => {
+     const requestId = new URLSearchParams(location.search).get('request');
+     const db = await new Promise((resolve, reject) => {
+       const req = indexedDB.open('firebaseLocalStorageDb');
+       req.onsuccess = () => resolve(req.result);
+       req.onerror = () => reject(req.error);
+     });
+     const rows = await new Promise((resolve, reject) => {
+       const req = db.transaction('firebaseLocalStorage').objectStore('firebaseLocalStorage').getAll();
+       req.onsuccess = () => resolve(req.result);
+       req.onerror = () => reject(req.error);
+     });
+     const user = rows.map((row) => row.value).find((value) => value && value.stsTokenManager);
+     if (!user || !requestId) throw new Error('Finish Google sign-in on this page first.');
+     window.termiusSsoUrl = 'termius://app/continue-sso?email=' + encodeURIComponent(user.email)
+       + '&firebaseToken=' + user.stsTokenManager.accessToken
+       + '&requestId=' + requestId;
+     prompt('Copy this URL into termius login', window.termiusSsoUrl);
+   })()
+   ```
+
+4. Copy the URL from the dialog.
+
+The URL contains a Firebase ID token. The token expires after about one
+hour. Do not share the URL.
+
+`TERMIUS_VAULT_PASSWORD` supplies the vault password and skips the prompt.
+Default remember stores the vault password in the secret store: the OS
+keychain, or `~/.termius/secrets` on a machine without one. Pass
+`--no-remember` to skip that.
+
+Check the session:
+
+```bash
+termius status
+```
+
+Sign out:
+
+```bash
+termius logout
+```
+
+### MCP tools
+
+pi-preset removed the upstream `login`, `login_complete`, and `logout`
+tools, and `sync` takes no password: those put the vault password in a
+model-visible tool argument. Sign in and out with `termius login` /
+`termius logout` or `/termius login` in pi; the vault password is
+remembered there.
+
+1. Call `status`. Expect `logged_in: true` and `vault_remembered: true`.
+   With `logged_in: false` or `vault_remembered: false`, sign in again.
+2. Call `hosts`. It pulls when the local cache is older than 600 seconds.
+
+The process never takes or returns the vault password in a tool call.
+
+## Tools
+
+Call `status` first.
+
+| Tool | Purpose |
+| --- | --- |
+| `status` | Login state, last sync, stale flag, vault remembered, counts. Pulls only when signed in but never synced. |
+| `sync` | Force a pull now with the remembered vault password |
+| `hosts` | List hosts (optional `query`). Pulls when the cache is older than 600 seconds. Returns the local cache if the pull fails |
+| `host` | One host + merged SSH settings + `ssh_command`. Pulls when the cache is older than 600 seconds. Returns the local cache if the pull fails |
+| `exec` | Run a remote command over SSH |
+| `files` | SFTP list / stat / read / write / get / put / mkdir / rm / rename |
+| `inventory` | `kind=groups\|identities\|keys\|snippets` |
+
+`hosts` and `host` pull when the local cache is older than 600 seconds.
+If that pull fails, they return the local cache and set `stale` to true.
+`sync_error` is the pull error. A missing sign-in or vault password is still
+an error. `exec`, `files`, and `inventory` pull when the local cache is older
+than `TERMIUS_SYNC_TTL` and a vault password is available. When that pull
+fails they also use the local cache, set `stale` to true, and say so in the
+summary, so a Termius Cloud outage does not stop SSH to hosts whose
+credentials are already cached.
+
+`files` uses SFTP on the same SSH credentials as `exec`. `get` and `put` copy
+between the MCP host filesystem and the remote host. `read` and `write` move
+file content through the tool result (max 200000 bytes per call). A longer
+file comes back from `read` with `truncated: true`, `file_size`, and
+`next_offset`. `offset` and `length` pick another part; a negative `offset`
+counts from the end (`offset: -20000` reads the tail of a log). A range never
+splits a UTF-8 character. `get` and `put` allow
+up to 50 MiB. `list` defaults `path` to the SSH login directory.
+
+## Local data
+
+A desktop machine keeps secrets in the OS keychain through
+[`keyring`](https://pypi.org/project/keyring/): the macOS Keychain, the
+Windows Credential Manager, or the Linux Secret Service (GNOME Keyring,
+KWallet). Entries use the service name `termius-mcp:<directory>`.
+
+Without a usable keychain, run `/termius login` in pi or `termius login`
+in an interactive terminal. Only explicit confirmation enables the fallback
+to `~/.termius/secrets` (one Fernet token, mode `0600`). Background services
+cannot consent. The choice is saved in `config` as `[Secrets] backend`.
+Existing logins keep their store, even across desktop and SSH sessions.
+
+The file key comes from the machine id and the user id. The file is not
+readable text, and a copy of it does not open on another machine or account.
+It does not hide anything from somebody who is already this user on this
+machine. Set `TERMIUS_SECRETS_KEY` to seal the file with that passphrase
+instead. A container should set it. A slim image has no `/etc/machine-id`,
+and this program does not fall back to the MAC address. With neither a
+machine id nor `TERMIUS_SECRETS_KEY`, the file is only as private as the
+directory that holds it.
+
+No credentials are copied between stores. An existing secrets file without
+a saved choice stays in use. Otherwise `PYTHON_KEYRING_BACKEND` can select
+a keychain for the first probe.
+
+Names in the store:
+
+- `vault_password` — remembered vault password, if you chose `remember`
+- `User.apikey` — DeviceToken
+- `User.private_key`, `User.personal_v4_key` — unwrapped personal keys
+- `storage_key` — key that encrypts `~/.termius/storage`
+
+Files in `~/.termius/`:
+
+- `config` — username, salts, `last_synced`
+- `storage` — hosts, groups, identities, keys, snippets, encrypted with
+  `storage_key` (Fernet), mode `0600`
+- `secrets` — only on a machine with no keychain, see above
+
+Private keys stay inside `storage`. `exec` and `files` load them in memory,
+so `ssh_command` from `host` has no `-i` option.
+
+On first start, plaintext data from older versions moves into the secret
+store: the `vault` file and the secrets in `config` are moved, `storage` is
+encrypted, and `ssh_keys/` is deleted.
+
+A secrets file with a broken format, or a file written by another version,
+is renamed to `secrets.bad-<UTC timestamp>`. The server then starts with an
+empty store. `status` reports `logged_in: false`. Sign in again. The renamed
+file is kept.
+
+The server does not start when `TERMIUS_SECRETS_KEY` is missing or does not
+match the passphrase that sealed the file. The file bytes stay as they are.
+Set the same passphrase and start again.
+
+The server also does not start when the file is bound to another machine id.
+The file bytes stay as they are. This happens when `/etc/machine-id` changes
+(a reinstall or a cloned image) or when the file moves to another host.
+Move `secrets` aside, start again, and sign in again. Re-enter the vault
+password. The process does not replace the file on its own. A new empty
+store would drop the saved login.
+
+## Roll back to PyPI 3.0.0
+
+You need the Termius account and the vault password. If that password exists
+only in `secrets` and you do not remember it, do not roll back.
+
+1. Stop every `termius-mcp` process. Run `pgrep -af termius` and confirm that no process remains.
+2. Back up the directory: `cp -a ~/.termius ~/.termius.bak-$(date +%Y%m%dT%H%M%S)`.
+3. If you kept a `~/.termius` backup from before this version, restore that backup. Then stop.
+4. If you have no backup, move `~/.termius/storage` and `~/.termius/secrets` aside. Do not delete them.
+5. Run `pip install termius-mcp==3.0.0`.
+6. Start the server, sign in again, and call `hosts`.
+
+3.0.0 cannot open a `storage` file from this version. It raises
+`ValueError: File not in a supported format` and does not start. After you
+move `storage` and `secrets`, 3.0.0 starts with no hosts and an empty apikey.
+A `[Secrets]` section in `config` does not affect 3.0.0. 3.0.0 writes the
+apikey back into `config` as plaintext.
+
+## Encryption notes
+
+Termius Cloud currently has two personal encryption schemas:
+
+- **v3** — per-field RNCryptor (AES-CBC + HMAC). REST login is enough.
+- **v5** — entity `content` blobs sealed with Argon2id + XChaCha20-Poly1305, plus SRP login.
+
+The server auto-detects ciphertext version (`A…` = v3, `B…` = v5). Login uses
+gRPC/SRP first (desktop `login_v2`); REST is only the fallback for accounts
+that are not migrated (`NOT_MIGRATED`). For v5 SRP the vault password is Argon2id-hashed (libsodium interactive,
+16-byte salt) and base64-encoded, then proven with Botan SRP-6a
+``modp/srp/8192`` + **Blake2b-512**. ``public_data`` / ``proof`` are
+uppercase hex **without** a ``0x`` prefix (Android ``libtermius`` strips
+Botan's prefix before the gRPC/Socket.IO payload).
+
+Team vaults: `sync` / auto-pull loads `/api/v4/team/vault/keys/`, unwraps each `encrypted_with` key with the personal X25519 keypair (ECDH + HChaCha20 + XChaCha20-Poly1305), and decrypts shared hosts/keys/identities. Entities whose vault key is missing are skipped, not deleted.
+
+## License
+
+See [LICENSE](LICENSE).
