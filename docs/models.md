@@ -1,46 +1,86 @@
-# models.json template
+# 模型与推理配置
 
-**Apply models.json template** replaces `~/.pi/agent/models.json` with [the preset template](../templates/models.json). The template defines nine chat models across three providers. It includes compatibility settings, reasoning levels, context limits, modalities and prices. Replace the endpoint and API key placeholders:
+[pi-preset](../README.md)　/　[安装与同步](setup.md) · [推理档位](#推理档位) · [自动压缩](#自动压缩) · [连接排错](#连接排错)
 
-| Provider | API | Models | Placeholder `baseUrl` | Placeholder `apiKey` |
-|---|---|---|---|---|
-| `openai-proxy` | `openai-responses` | GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna | `https://your-openai-relay.example.invalid/v1` | `$OPENAI_PROXY_API_KEY` |
-| `anthropic-proxy` | `anthropic-messages` | Claude Fable 5.2, Claude Opus 5.6, Claude Sonnet 5.6, Claude Haiku 5.5 | `https://your-anthropic-relay.example.invalid` | `$ANTHROPIC_PROXY_API_KEY` |
-| `deepseek-proxy` | `openai-responses` | DeepSeek V4.1 Flash | `https://your-deepseek-relay.example.invalid/v1` | `$DEEPSEEK_PROXY_API_KEY` |
+已有可用模型？**保留原配置即可。** [模型模板](../templates/models.json) 提供 3 个服务配置和 9 个聊天模型条目，不包含账号、额度或可用的服务地址。
 
-The flow (TUI only):
+> [!WARNING]
+> 「替换模型配置」会**整体替换** `~/.pi/agent/models.json`，模板之外的服务商和手写字段不会合并。应用前请另存自定义配置；如果只想加一个服务，建议直接编辑原文件。
 
-1. **Fill in or keep.** Either enter a base URL and API key for each provider (the key prompt is masked), or skip the prompts. An empty answer, and every provider when you skip, keeps the provider's current value from your existing `models.json`, or the template placeholder when there is none. A key written as `$NAME` is read by pi from that environment variable, so the placeholders already work if you export `OPENAI_PROXY_API_KEY` and so on.
-2. **Default provider and model.** Two selectors pick `defaultProvider` and `defaultModel` for `settings.json`. The template's defaults, [`templates/settings.json`](../templates/settings.json) (`anthropic-proxy` / `claude-opus-5-6`), come first.
-3. **Review.** A summary lists the file being replaced, providers that disappear because they are not in the template, each provider's endpoint and where its key comes from, the two `settings.json` keys, and any placeholders left. Keys are never shown. Enter applies, Esc writes nothing.
+## 应用模板
 
-`models.json` is replaced as a whole: the previous file is kept as `models.json.preset-bak`, the new one is written atomically with mode `0600`. Into `settings.json` go `defaultProvider`, `defaultModel`, and the template's `modelThinkingLevels` for models that have no level yet: `medium` for Claude Fable 5.2 and GPT-6.3 Astra; `high` for Claude Opus 5.6; `xhigh` for Claude Sonnet 5.6; `max` for DeepSeek V4.1 Flash, Claude Haiku 5.5, GPT-6.2 Sol, GPT-6.1 Terra and GPT-6 Luna. A level you saved yourself (Ctrl+S in `/thinking`) is never replaced. These upgrades replace the old model entries rather than adding aliases: saved thinking levels remain keyed to their exact model ID, so a new model starts at its template level unless you have already saved a level for that new ID. The template also fills missing per-model compaction reserves (see below). Everything else in `settings.json` stays. Running it again with the same answers writes nothing. Open `/model` afterwards to load the models; restart pi for the new settings to take effect.
+1. 在交互界面打开 `/pi-preset` →「替换模型配置」。按服务商填写地址和密钥，密钥输入会遮蔽。留空或跳过会沿用同名服务现有值；没有旧值时保留占位符。
+2. 选择默认服务商和模型。[设置模板](../templates/settings.json) 优先列出 `anthropic-proxy / claude-opus-5-6`，请改选**实际可连接**的条目。
+3. 检查预览中的文件路径、将移除的服务商、地址、密钥来源和剩余占位符。按 Esc 取消，按 Enter 应用。预览不显示密钥值。
+4. 重启 Pi，用 `/model` 查看模型。发送一条不含私有数据的简短消息，确认服务可用。
 
-The providers target subscription relays (a ChatGPT or Claude subscription exposed as an API by a relay), so their parameters follow the subscription catalogs rather than the pay-as-you-go API ones:
+| 服务商 ID | API 协议 | 模板中的密钥引用 |
+| :--- | :--- | :--- |
+| `openai-proxy` | `openai-responses` | `$OPENAI_PROXY_API_KEY` |
+| `anthropic-proxy` | `anthropic-messages` | `$ANTHROPIC_PROXY_API_KEY` |
+| `deepseek-proxy` | `openai-responses` | `$DEEPSEEK_PROXY_API_KEY` |
 
-- **OpenAI** thinking levels use the ChatGPT-subscription (`openai-codex`) mapping: `minimal` is served as `low`. GPT-6.3 Astra and GPT-6.2 Sol cannot disable reasoning, so `off` is unavailable for them; both reject a literal `none` or `minimal` effort, which is why `minimal` maps to `low` rather than passing through. GPT-6.1 Terra and GPT-6 Luna send `none`. All four GPT models use the 872k `max_context_window` in the [OpenAI Codex catalog](https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json), not the smaller default `context_window` or the 1.05M API limit. Prices are OpenAI's list prices, including the long-context tier above 272k input tokens. Per 1M tokens, Astra is $8 / $40 / $0.40 cache hit, Sol is $2 / $10 / $0.10, and Terra is $1 / $5 / $0.05. Above 272k input tokens, input and cache rates double and output rates increase 1.5× for the whole request. The provider enables `additional_tools` and client-side tool search (`supportsAdditionalTools`, `supportsToolSearch`): tools added mid-session are sent as anchored additions instead of rewriting the tool list, which keeps the cached prefix.
-- **Compatibility flags** mirror what pi's bundled catalog enables for these models and were verified end to end through two different subscription relays:
-  - OpenAI: `supportsOpenAIGrammarTools` (grammar-constrained tools go out as native OpenAI custom tools), `supportsMidConvoSystemMessages` (mid-conversation developer messages stay in place instead of being folded into the leading system prompt, which would break the cached prefix), `supportsExplicitPromptCacheMode` (the cache TTL goes out as `prompt_cache_options`; the bundled catalog sets it only for `api.openai.com` and the relay accepted a request carrying it), and `supportsMidConvoEffort` (a thinking-level change mid-session goes out as a `configuration_update` item instead of a changed `reasoning.effort`, so it keeps the cached prefix, and the relay accepted that item too).
-  - Anthropic: `supportsMidConvoEffort` (changing the thinking level mid-session keeps the prompt cache and binds thinking blocks), `supportsMidConvoSystemMessages`, `supportsMidConvoToolChanges`, and `supportsEagerToolInputStreaming`. 
+`$NAME` 表示从启动 Pi 的环境读取变量，优先使用这种方式。**即使设置了密钥，也要替换 `.example.invalid` 地址**。OpenAI 和 DeepSeek 模板地址含 `/v1`，Anthropic 不含；以你的服务商要求为准。
 
-  If your relay rejects one of the enabled flags, set it to `false` in `models.json` after applying the template.
-- **Claude** follows the subscription: 1M context on every listed model, Pi’s catalog limits of 32 MiB and 600 images per request, the 1h prompt cache (pi prices 1h cache writes at 2× input on its own), and Fable 5.2 / Opus 5.6 / Sonnet 5.6 / Haiku 5.5 marked as rejecting `temperature`. Fable 5.2 uses always-on adaptive thinking and costs $8 / $40 / $0.20 cache hit per 1M tokens, with a $10 short-cache write rate. Haiku 5.5 is the only one that can turn thinking `off`; its prices step up above 100k input tokens ($0.10 / $0.50 below, $0.50 / $2.50 above).
-- **DeepSeek** is the pay-as-you-go API, so its prices are DeepSeek's own peak rates (off-peak is half): V4.1 Flash $0.30 / $1.20 / $0.006 cache hit per 1M tokens. It takes `low`, `high`, and `max` (`off` sends `none`); pi's default `medium` runs as `high`, DeepSeek's own default. No cache lifetime is declared, so nothing pays for cache warming.
+### 两个文件分别怎么改
 
-## Output limits and automatic compaction
+| 文件 | 变更与恢复 |
+| :--- | :--- |
+| `models.json` | 有差异时原子替换，权限 `0600`。原文件备份为 `models.json.preset-bak`，不是多版本归档 |
+| `settings.json` | 写入 `defaultProvider`、`defaultModel`，补齐缺失的推理档位和压缩预留值。其他偏好保留 |
 
-Reasoning and the visible answer share the output budget. Pi 1.11 reduces it as the conversation grows, leaving a safety margin of 15% of estimated input at the thresholds below. For example, with 800k input tokens DeepSeek would have only 80k left for output. The template sets `compaction.modelOverrides` by exact provider and model ID to leave room for a full response:
+要回退，请退出 Pi，核对并恢复备份，同时把默认服务商和模型改回有效组合。重复应用相同配置不会重写未变更的文件。
 
-| Models | Context | Maximum output | `reserveTokens` | Auto-compact above |
-|---|---:|---:|---:|---:|
-| DeepSeek | 1M | 384k | 470000 | 530k |
-| Claude | 1M | 128k | 250000 | 750k |
-| GPT | 872k | 128k | 232000 | 640k |
+## 推理档位
 
-These are triggers, not guarantees. A large tool result can cross the threshold in a single turn, and relays can impose lower limits. At 640k input Pi allows 96k for its safety margin, leaving 136k for the 128k GPT output ceiling.
+用 `/thinking` 选择档位，按 <kbd>Ctrl</kbd> + <kbd>S</kbd> 保存。已保存的选择优先。设置按完整的 `服务商/模型 ID` 匹配，模型换 ID 后不会继承旧档位。
 
-Applying the template leaves global settings (including whether auto-compaction is enabled) unchanged. Per-model reserves take precedence over the global reserve. Custom per-model reserves and `keepRecentTokens` survive. The template migrates exact old defaults: `{ "reserveTokens": 180000 }` becomes 232000 for the four GPT models, and pre-0.4 overrides of `{ "reserveTokens": 500000 }` are replaced for DeepSeek Flash and removed for retired IDs.
+| 模型 | 模型 ID | 模板默认值 |
+| :--- | :--- | :--- |
+| GPT-6.3 Astra | `gpt-6.3-astra` | `medium` |
+| GPT-6.2 Sol | `gpt-6.2-sol` | `max` |
+| GPT-6.1 Terra | `gpt-6.1-terra` | `max` |
+| GPT-6 Luna | `gpt-6-luna` | `max` |
+| Claude Fable 5.2 | `claude-fable-5-2` | `medium` |
+| Claude Opus 5.6 | `claude-opus-5-6` | `high` |
+| Claude Sonnet 5.6 | `claude-sonnet-5-6` | `xhigh` |
+| Claude Haiku 5.5 | `claude-haiku-5-5` | `max` |
+| DeepSeek V4.1 Flash | `deepseek-flash` | `max` |
 
-Model-update references: [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra), [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol), [Fable 5.2](https://platform.claude.com/docs/en/models/fable-5-2/overview), and [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing). Mythos 5.2 is not included because [access requires verification](https://www.anthropic.com/claude-fable-and-mythos-5-2).
+- **GPT**：`minimal` 映射为 `low`；Astra、Sol 不提供 `off`，Terra、Luna 将 `off` 映射为 `none`。
+- **Claude**：模板中只有 Haiku 可关闭推理。这组模型不发送 `temperature`。
+- **DeepSeek**：可选 `low`、`high`、`max`，关闭时发送 `none`。不要假定所有服务都支持 Pi 的通用档位。
 
-To add another provider, edit `models.json` by hand or ask pi to do it; pi's own `docs/models-configuration.md` lists every provider, model, and compatibility field. Re-applying the template removes providers that are not in it, so keep a copy of hand-added ones.
+## 自动压缩
+
+推理和可见回答共享输出预算。模板用 `compaction.modelOverrides` 为每个模型留出回答和安全余量，不改变全局自动压缩开关。
+
+| 模型组 | 上下文窗口 | 最大输出 | `reserveTokens` | 预计触发点 |
+| :--- | ---: | ---: | ---: | ---: |
+| GPT | 872k | 128k | 232,000 | 640k |
+| Claude | 1M | 128k | 250,000 | 750k |
+| DeepSeek | 1M | 384k | 470,000 | 530k |
+
+触发点为窗口减去预留量。例如 GPT 在约 640k 输入时触发。一次大工具结果可能直接越过阈值，服务端也可能限制输出。压缩后切换模型前先看[原生压缩的限制](extensions.md#压缩与切换模型)。
+
+模型级设置优先于全局设置。自定义预留量和 `keepRecentTokens` 会保留；只有与[旧默认对象](../src/models-template.ts)完全一致的条目会迁移。例如 GPT 的 `180000` 改为 `232000`，DeepSeek Flash 的 `500000` 改为 `470000`，退役 ID 的旧默认项会被移除。
+
+## 连接排错
+
+| 现象 | 核对顺序 |
+| :--- | :--- |
+| 找不到模型或鉴权失败 | 确认 Pi 已重启、地址不是占位符、进程能读到环境变量、服务提供该模型 ID |
+| 服务拒绝参数 | 先核对 API 协议，再根据错误调整 `models.json` 中对应的 `compat` 开关。重套模板会覆盖手动修改 |
+| 切换推理档位后缓存失效 | 检查服务是否支持会话中途更新推理强度和系统消息；代理也可能重写请求 |
+| 状态栏费用与账单不符 | 模板按模型单价、缓存读写和长上下文阶梯估算，不代表订阅或代理实际账单 |
+
+<details>
+<summary>兼容性开关与缓存参数</summary>
+
+OpenAI 配置使用 `supportsAdditionalTools`、`supportsToolSearch`、`supportsOpenAIGrammarTools` 和 `supportsExplicitPromptCacheMode`，分别处理追加工具、工具搜索、语法约束工具和显式缓存参数。
+
+OpenAI 和 Anthropic 都启用 `supportsMidConvoSystemMessages` 和 `supportsMidConvoEffort`，尽量避免改写已缓存前缀。Anthropic 另启用 `supportsMidConvoToolChanges`、`supportsEagerToolInputStreaming`。只有服务明确拒绝某项时，才把对应开关改为 `false` 后重试。
+
+Claude 模板声明短缓存 300 秒、长缓存 3600 秒。DeepSeek 模板没有声明缓存寿命，不参与[空闲刷新](extensions.md#空闲缓存刷新)。实际参数、价格和分段阈值以[模板源码](../templates/models.json)及服务账单为准。
+
+</details>

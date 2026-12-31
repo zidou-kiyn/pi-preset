@@ -1,45 +1,38 @@
-# Setup and sync
+# 安装与同步
 
-Use `/pi-preset` to review package and configuration changes before applying them. This guide also covers migration from 0.1.
+[pi-preset](../README.md)　/　[1.0.0 迁移](release-1.0.0.md) · [模型配置](models.md) · [环境变量](#环境变量) · [常见问题](#常见问题)
 
-## The control panel
+第一次用，完成安装和同步即可。已有 0.x 工作区请先看[迁移步骤](release-1.0.0.md#从-0x-迁移)，不要直接更新。
 
-`/pi-preset` shows the sync state above the available settings. After a sync or a configuration change the menu shows the result. Esc closes it.
+## 首次安装
 
-1. **Sync preset** — review config and package changes before confirming. Independent packages start checked (kept). Duplicate providers are listed with reasons and need confirmation.
-2. **Apply models.json template** — replaces `~/.pi/agent/models.json` with the preset's providers and sets the default provider and model (see [models.json template](models.md)).
-3. **Request Maple Mono Normal NF CN font setup** — sends a font-install prompt to the current model (see [Font](#font)).
-4. **Language** — follow the system locale or select Chinese or English for preset UI and default Git prose.
-5. **Environment health** (`/pi-preset health`) — local files and tool registrations only. No credentials, network requests or live MCP probes.
+准备好 Git 和 [Pi](https://pi.dev)。项目测试使用 Pi 1.12.0，该版本需要 Node.js 22.19.0 或更高版本。下面的 shell 命令在终端运行，斜杠命令在 Pi 内输入。
 
-After a sync that removed packages, restart pi — and do that before touching `/config` in the same session (see [Design notes](development.md#design-notes)).
+```bash
+pi --version
+pi install git:github.com/zidou-kiyn/pi-preset
+```
 
-For SSH through your Termius hosts, open `/termius` once (it installs the server) and sign in there (see [SSH](mcp.md#ssh-the-termius-mcp-server)).
+重启 Pi，输入 `/pi-preset`。面板顶部显示同步状态。选择「同步预设」，检查插件清单和变更计划，确认后重启。按 Esc 返回；没有确认界面时，同步只显示计划。
 
-## What Sync preset does
+| 面板操作 | 什么时候用 | 会发生什么 |
+| :--- | :--- | :--- |
+| 同步预设 | 首次安装、更新或移动安装目录后 | 预览插件、终端和浏览器配置差异 |
+| 替换模型配置 | 想改用[内置模板](models.md) | 整体替换 `models.json`，另选默认模型 |
+| 字体配置 | 状态栏图标显示为方框 | 向当前模型发送[字体配置请求](#字体) |
+| 语言 | 切换预设界面和默认 Git 文案 | 也可输入 `/pi-preset language zh`、`/pi-preset language en` 或 `/pi-preset language auto` |
+| 环境健康检查 | 重启后验证 | `/pi-preset health` 只检查本地依赖、工具和配置文件，不读取凭据、不联网 |
 
-1. **Proposes removing duplicates** and packages you explicitly unchecked. Pending conflicts need separate review. A noninteractive run without a confirmation UI only prints a plan.
-2. **Sets the config keys** below in `settings.json` and `mcp.json`.
-3. **Moves a local `extensions/vibrant-footer/`** into `extensions-disabled/` if one exists, so the footer does not load twice.
-4. **Warns** when upstream-installed `grill-me` / `grilling` copies still shadow the bundled skills (the migration script removes them).
-5. **Makes pi's data private** (Linux/macOS): the agent directory to 0700 and `auth.json`, `models.json`, `mcp.json` and their backups to 0600, plus the Termius server's data directory (`.termius` in your home) to 0700. pi creates them with your umask, usually 0755/0644, and they hold API keys and full session transcripts. Only group/other bits are removed, only on paths you own; symlinks are skipped.
+## 同步会改什么
 
-Every step is idempotent. A second run reports "already in sync" and touches nothing — not even file mtimes.
+以下路径相对于 Pi 用户目录，默认是 `~/.pi/agent/`，可用 `PI_CODING_AGENT_DIR` 指定。完整配置见[同步清单](../src/manifest.ts)。
 
-## Packages outside the preset
-
-Independent packages are kept by default. Uncheck an installed package to request removal. Before removing packages, sync saves a private `settings.json.preset-bak-<UUID>` copy. To recover, close Pi, compare the backup with the current settings and restore only the desired entries; reinstall missing packages with `pi install <source>`. Config backups cannot restore edits inside removed packages.
-
-- **Nothing is written from the checklist.** The plan that follows lists each removal as a `- remove` line with its reason, and needs the usual confirmation.
-- **The preset never removes itself**, whether it was installed as `git:github.com/zidou-kiyn/pi-preset` (any ref) or from a local path pointing at this package.
-- **Removal goes through `pi remove <source>`**, so npm packages are uninstalled and git checkouts deleted exactly as pi would do it by hand. Its output is captured so it cannot print over the TUI. For a local-path entry only the `settings.json` entry is removed; the directory is left alone.
-- **Matching is by package identity**: `npm:pi-btw@0.6.1` and `{ "source": "npm:pi-btw", ... }` are the same package, listed once and removed together.
-- If `pi remove` fails, the entry is still removed from `settings.json` and the result says which files may remain.
-- Packages added after the selection screen opened are not treated as unchecked choices.
-
-## The config keys
-
-Written to `settings.json`, next to `packages[]`:
+| 位置 | 同步行为 |
+| :--- | :--- |
+| `settings.json` | 根据确认结果更新 `packages`，合并下面三个终端设置 |
+| `mcp.json` | 配置 `mcpServers.chrome-devtools`，保留其 `enabled` 和其他服务 |
+| `extensions/vibrant-footer/` | 如果存在，移入 `extensions-disabled/`，避免重复加载 |
+| 个人配置权限 | 在 Linux 和 macOS 上收紧用户目录、敏感配置及其备份、`~/.termius` 的权限 |
 
 ```json
 {
@@ -49,65 +42,64 @@ Written to `settings.json`, next to `packages[]`:
 }
 ```
 
-This turns on pi's fullscreen TUI. `"auto"` adapts wheel speed to the terminal (one line per event on local macOS, accelerated up to 6 elsewhere and over SSH). With copy-on-select off, selecting text no longer overwrites the clipboard; press `ctrl+x` (`app.message.copy`) to copy the active selection. Like any `settings.json` change made by the sync, it takes effect after a restart. The sync no longer writes `enableInstallTelemetry`: pi 1.7 removed that setting together with install reporting, and a key left over from an older sync does nothing.
+全屏模式自适应滚轮速度。选中文本不会覆盖剪贴板，默认按 <kbd>Ctrl</kbd> + <kbd>X</kbd> 复制。同步不改主题、默认模型、全局推理档位或 `AGENTS.md`。配置一致时再次同步不会重写文件。
 
-Written to `mcp.json` (see [Browser](mcp.md#browser-the-chrome-devtools-mcp-server)):
+Chrome 通过本地 [启动脚本](../scripts/chrome-devtools.mjs) 的绝对路径运行，关闭使用统计、CrUX 查询和更新检查。移动安装目录后请重新同步。浏览器和 SSH 的连接验证见 [MCP 指南](mcp.md)。
 
-```json
-{
-  "mcpServers": {
-    "chrome-devtools": {
-      "command": "node",
-      "args": ["/absolute/path/to/pi-preset/scripts/chrome-devtools.mjs", "--no-usage-statistics", "--no-performance-crux"],
-      "env": { "CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS": "1" },
-      "exposure": "codemode",
-      "description": "Drive a Chrome browser: navigate, click, fill forms, evaluate JS, screenshots, console, network, performance traces"
-    }
-  }
-}
-```
+权限收紧只移除组和其他用户的权限，目录上限为 `0700`，`auth.json`、`models.json`、`mcp.json` 等敏感文件上限为 `0600`。跳过符号链接和不属于当前用户的路径。
 
-The launcher path is resolved from the installed preset; sync again after moving the installation. Unrelated MCP keys and the server’s enabled flag are preserved. Review the diff before applying.
+### 插件去留与恢复
 
-0.1 also wrote `extensions/pi-tool-display/config.json` and `keybindings.json` (`tui.editor.cursorLeft: ["left"]`, to free ctrl+b for patty 1.x). Neither is needed any more; the keybinding is left as it is.
+**勾选表示保留。** 独立安装的插件默认勾选。重复提供同一工具的插件会单列原因，需要确认。清单本身不写文件，下一步计划中的 `- remove` 才是待移除项。
 
-## Git ref semantics
+- 同一来源的不同版本或对象写法按包身份合并。预设不会移除自身，也不会把刚加入的插件当成你取消勾选的项。
+- 移除前单独备份 `settings.json.preset-bak-<UUID>`。然后调用 `pi remove`：npm 包会卸载，受管 Git 副本会删除，本地路径只移除配置项。卸载失败时仍可能清除配置项，请根据结果检查残留文件。
+- 要恢复，先退出 Pi，对比备份，只还原需要的配置。缺少的包用 `pi install <source>` 重装。**配置备份不包含插件目录中的个人修改。**
 
-The `packages[]` entry for this package deliberately carries **no `@ref`**:
+> [!IMPORTANT]
+> 移除插件后先重启 Pi，再使用 `/config` 或安装其他包。旧会话可能把内存里的旧清单写回磁盘。如果条目重新出现，请重新同步并重启。
 
-```
-git:github.com/zidou-kiyn/pi-preset
-```
+## 更新已安装的 1.x
 
-pi only reconciles a git source to its *configured* ref and never advances it on its own. Omitting the ref means the clone follows the default branch, so `pi update --extensions` picks up new commits. Pinning a tag here would mean every change required editing `settings.json` on every machine.
-
-## Migrating from 0.1
-
-0.1 installed every extension as its own `packages[]` entry; 0.2 loads them from this package. pi refuses to start when two extensions register the same tool name, so on every machine the old entries must go **after** the preset is updated and **before** pi starts again. Close every pi session first, then:
+以下命令适用于未指定 `@ref` 的 Git 安装，跟随默认分支，**不锁定在 1.0.0**。先用 `pi list` 核对来源。
 
 ```bash
-pi update git:github.com/zidou-kiyn/pi-preset    # only the preset; plain `pi update` updates pi itself
-cd ~/.pi/agent/git/github.com/zidou-kiyn/pi-preset   # Windows: cd $HOME\.pi\agent\git\github.com\zidou-kiyn\pi-preset
-node scripts/migrate-vendored.ts                 # dry run: lists what it would change
-node scripts/migrate-vendored.ts --apply         # then do it
+pi update git:github.com/zidou-kiyn/pi-preset
 ```
 
-The script needs nothing beyond the Node.js pi already requires. It removes the superseded `packages[]` entries, moves the upstream-installed `grill-me` / `grilling` copies out of `~/.agents/skills` (they would shadow the bundled ones) and drops them from the skills lock file, and moves the leftover `extensions/pi-tool-display` and `extensions/pi-permission-system` data directories. Nothing is deleted: everything goes to `~/.pi/agent/preset-migration-backup/<timestamp>/`. Then start pi, run **Sync preset** in `/pi-preset` once (MCP config, remaining cleanup), and restart pi. Later syncs also remove any superseded entry that comes back.
+重启 Pi，查看 `/pi-preset` 的版本和同步状态。有差异时按需同步，最后运行 `/pi-preset health`。仅重新加载扩展可以用 `/reload`，但会结束后台任务，且不能替代配置变更后的重启。
 
-If pi was started in between and stopped with `Tool "…" conflicts with …`, just run the script and start again.
+## 字体
 
-## Font
+状态栏使用 Nerd Fonts v3 图标。若已有兼容字体，可跳过。
 
-The footer uses Nerd Fonts v3 Material Design glyphs (`nf-md-*`). Without a Nerd Font they render as tofu. The preset uses **Maple Mono Normal NF CN** from the [v8.0-beta.3 pre-release](https://github.com/subframe7536/maple-font/releases/tag/v8.0-beta.3) of subframe7536/maple-font, asset `MapleMonoNormal-NF-CN-unhinted.zip` (pinned, since GitHub's "latest" skips pre-releases). Every glyph the footer draws is in it. Its family name differs from the older "Maple Mono NF CN", so the terminal config has to name the new one.
+推荐 [Maple Mono Normal NF CN v8.0-beta.3](https://github.com/subframe7536/maple-font/releases/tag/v8.0-beta.3) 的 `MapleMonoNormal-NF-CN-unhinted.zip`。手动安装后，在终端里选择 **Maple Mono Normal NF CN**，注意名称中的 `Normal`。
 
-The preset does not install fonts itself: the right method differs per OS, per distribution, and per terminal emulator. Instead, once a model is configured and pi answers, pick **Request Maple Mono Normal NF CN font setup** in `/pi-preset`. It sends this prompt as your message (queued as a follow-up if a run is in progress; refused with a hint when no model is selected yet), and the model does everything with its normal tools: installs the font if missing, finds the terminal pi runs in, and sets that terminal's font in its config file (backing the file up first):
+也可在模型可用后选择面板里的字体配置项。它会发送[完整请求](../src/font-prompt.ts)，请模型检查字体、按需为当前用户安装、备份并修改终端配置，再报告验证结果。正在运行任务时请求会排队。通过 SSH 使用 Pi 时，字体应装在**显示终端的机器**上。
 
-```
-Configure Maple Mono Normal NF CN for the current user's terminal. Preserve unrelated settings. If the terminal runs on another machine, report the required local change instead of editing the remote host.
-1. Check whether it is already installed for my operating system; if it is, skip to step 3.
-2. Download https://github.com/subframe7536/maple-font/releases/download/v8.0-beta.3/MapleMonoNormal-NF-CN-unhinted.zip (about 180 MB), install its .ttf files for my user only (no sudo/administrator rights), and refresh the font cache if my OS has one.
-3. Find out which terminal emulator this pi session runs in (environment variables such as TERM_PROGRAM, the parent process chain, or the terminal's config files), and set its font to "Maple Mono Normal NF CN" in that terminal's own configuration, backing up any config file before you change it.
-4. Verify the font is installed and the terminal config now names it, then report what you changed and whether the terminal must be restarted or a new window opened for the font to show.
-```
+## 环境变量
 
-You can also paste it yourself. The text lives in [`src/font-prompt.ts`](../src/font-prompt.ts). Afterwards, restart the terminal or open a new window if the model says so.
+启动 Pi 前在终端设置。语言优先级为环境变量 → 面板选择 → 系统语言。预设语言不改变 Pi 原生界面或第三方扩展。
+
+| 变量 | 默认值 | 用途 |
+| :--- | :--- | :--- |
+| `PI_PRESET_LANG` | 跟随设置 | `zh` 或 `en`，覆盖菜单选择 |
+| `PI_PRESET_FOOTER_LABELS` | 关闭 | `1` 显示状态栏文字标签 |
+| `PI_PRESET_EDIT_LINES` | `16` | 折叠时的编辑行数；`off` 取消限制 |
+| `PI_PRESET_BG_CHECK` | `300` 秒 | 未指定预计时长时的首次进度检查；`off` 停用 |
+| `PI_PRESET_WORKING_STYLE` | 开启 | `off` 关闭协作与 Git 文案语言提示 |
+| `PI_PRESET_SECRET_REDACT` | 按本地设置 | `off` 对本进程关闭[工具输出脱敏](extensions.md#工具输出脱敏) |
+| `PI_CACHE_RETENTION` | `long` | 请求较长的提示缓存保留时间 |
+| `PI_PRESET_KEEPWARM` | 开启 | `off` 关闭空闲刷新，避免额外请求 |
+| `PI_PRESET_KEEPWARM_MAX_IDLE` | 不限 | 最长空闲刷新时间，例如 `3h` |
+| `PI_PRESET_KEEPWARM_MAX_WARMS` | `7` | 连续空闲时的刷新次数上限；`off` 表示不限次数 |
+
+## 常见问题
+
+| 现象 | 先检查 |
+| :--- | :--- |
+| 启动时报工具名冲突 | 用 `pi list` 对照[内置组件](../vendor/UPSTREAM.json)，备份后仅移除确认重复的独立安装 |
+| 同名技能覆盖了内置版本 | 检查 `~/.agents/skills` 和 Pi 的 `skills/`，特别是 `grill-me`、`grilling`；可用 [技能库导入](skills-store.md#安装与导入) 统一管理 |
+| FFF 原生库标有 `!` | 检查是否漏装当前平台的可选依赖，尤其是跨平台复制的安装目录 |
+| 本地检查通过，浏览器仍不可用 | 打开 `/mcp` 检查服务是否启用，再实际打开测试页；健康检查不会启动 Chrome |
+| 模型无法连接 | 检查[地址、环境变量和兼容参数](models.md#连接排错)，不要把密钥贴进对话 |

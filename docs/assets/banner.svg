@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="232" viewBox="0 0 1120 232" role="img" aria-labelledby="title">
+  <title id="title">pi-preset · Developer tools for Pi</title>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".3">
+      <stop stop-color="#0b1325"/>
+      <stop offset="1" stop-color="#172842"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#8b94ff"/>
+      <stop offset="1" stop-color="#5aefda"/>
+    </linearGradient>
+    <linearGradient id="face" x2=".8" y2="1">
+      <stop stop-color="#394387"/>
+      <stop offset="1" stop-color="#165064"/>
+    </linearGradient>
+    <pattern id="grid" width="84" height="42" patternUnits="userSpaceOnUse">
+      <path d="M0 21 42 0l42 21-42 21Z" fill="none" stroke="#88bfff" stroke-opacity=".13"/>
+    </pattern>
+    <linearGradient id="fade">
+      <stop stop-color="white" stop-opacity="0"/>
+      <stop offset="1" stop-color="white"/>
+    </linearGradient>
+    <mask id="right">
+      <rect x="440" width="680" height="232" rx="18" fill="url(#fade)"/>
+    </mask>
+    <path id="tile" d="M-112 -6 -12 -56Q0 -62 12 -56L112 -6Q124 0 112 6L12 56Q0 62 -12 56L-112 6Q-124 0 -112 -6Z"/>
+  </defs>
+  <rect width="1120" height="232" fill="url(#bg)" rx="18"/>
+  <rect width="1120" height="232" fill="url(#grid)" mask="url(#right)"/>
+  <g font-family="ui-monospace, 'DejaVu Sans Mono', monospace">
+    <text x="70" y="126" font-size="82" font-weight="bold" letter-spacing="-5" fill="#eff6ff">pi<tspan fill="#69e4d7">-</tspan>preset</text>
+    <text x="76" y="174" font-size="21" letter-spacing="3" fill="#abc2e5">DEVELOPER TOOLS FOR PI</text>
+  </g>
+  <g transform="translate(840 84)" stroke-width="2.5">
+    <g fill="none" stroke="url(#edge)" stroke-linejoin="round">
+      <path d="M-116 64h-84l-84 42h-84M116 64h34l84-42h46M-116 0h-54l-84-42h-92M116 0h22l84-42h58"/>
+    </g>
+    <g fill="#9ea8ff">
+      <circle cx="-346" cy="-42" r="5"/>
+      <circle cx="-368" cy="106" r="5"/>
+    </g>
+    <use href="#tile" y="64" stroke="#8482fe" fill="#242961"/>
+    <use href="#tile" y="32" stroke="#74b3fd" fill="#233968"/>
+    <use href="#tile" stroke="url(#edge)" fill="url(#face)"/>
+    <path d="m-40 -12 28 14-28 14M4 16h37" fill="none" stroke="#b8fff3" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

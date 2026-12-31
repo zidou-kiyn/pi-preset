@@ -1,102 +1,73 @@
-# pi-preset
+<h1 align="center">
+  <img src="docs/assets/banner.svg" alt="pi-preset · Pi 开发工具集" width="100%">
+</h1>
 
-面向 [Pi](https://pi.dev) 的集成开发环境。保留 Pi 原生会话、模型选择和工具调用机制，一次安装代码检索、后台任务、工作区历史和开发技能。浏览器与 SSH 按需使用。
+<p align="center">
+  <strong>在 <a href="https://pi.dev">Pi</a> 的原生会话里检索代码、运行后台任务、按轮次恢复文件。</strong><br>
+  <a href="docs/release-1.0.0.md">1.0.0 发布说明</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#常用操作">常用操作</a> ·
+  <a href="#文档导航">文档导航</a> ·
+  <a href="LICENSE">MIT</a>
+</p>
 
-> **从 0.x 升级：** 1.0.0 从新的 Git 历史开始，不要合并两套历史。先在仓库外备份旧安装中自行修改的文件和个人配置，再执行 `pi remove git:github.com/zidou-kiyn/pi-preset` 并按下文重装。移除会删除受管的插件副本。开发者请保留旧工作区，另行克隆。详见[迁移说明](docs/release-1.0.0.md)。
+> [!WARNING]
+> **从 0.x 升级？** 1.0.0 启用了新的 Git 历史。先在仓库外备份个人配置和插件内的修改，再按[迁移指南](docs/release-1.0.0.md#从-0x-迁移)重装。不要直接更新或合并旧历史。
 
-[安装与同步](#安装与同步) · [模型与推理](#模型与推理) · [功能索引](#功能索引) · [配置选项](#配置选项) · [开发与验证](#开发与验证)
+## 快速开始
 
-## 安装与同步
-
-在已安装 pi 的环境中执行：
+已安装 [Pi](https://pi.dev) 和 Git？在**终端**执行以下命令。项目以 Pi 1.12.0 为测试基线。
 
 ```bash
 pi install git:github.com/zidou-kiyn/pi-preset
 ```
 
-重启 pi，输入 `/pi-preset` 打开控制面板。
+1. **重启 Pi**，输入 `/pi-preset`，选择「同步预设」。
+2. **检查差异**。独立安装的插件默认保留。确认要应用的插件、全屏终端和 Chrome DevTools MCP 配置后，再次重启 Pi。
+3. **检查环境**。输入 `/pi-preset health`，查看标有 `!` 的项目。检查只看本地文件和工具注册，不测试真实连接。
 
-1. **同步预设**：检查软件包、终端设置和 Chrome DevTools MCP 配置。确认差异后写入，随后重启 pi。
-2. **替换模型配置**（可选）：使用模板覆盖 `models.json`，并选择默认模型。原文件备份为 `models.json.preset-bak`。已有可用配置时可跳过。
+已有可用模型就可以开始了。没有模型？可选用[模型模板](docs/models.md)，自行提供服务地址和密钥。**同步预设不会替换 `models.json`，应用模板才会。**
 
-> 模板仅含服务地址和密钥占位符，不提供模型访问权限。同步预设不会自动替换模型配置。字体配置会向当前模型发送操作请求，并非直接安装字体。
+### 试试第一个任务
 
-更新已安装的预设后，重启 pi 或执行 `/reload`：
+在自己的项目里输入：
 
-```bash
-pi update git:github.com/zidou-kiyn/pi-preset
+> 找出这个项目的命令行入口，沿着调用链解释参数在哪里解析。给出文件路径和行号，先不要改代码。
+
+想先讨论设计，可以直接指定技能：
+
+```text
+/skill:grill-me 给命令行工具加一个预览模式，哪些操作绝不能在预览时发生？
 ```
 
-执行 `/pi-preset health` 检查本地依赖和工具注册。详见 [安装指南](docs/setup.md) 和 [模型配置](docs/models.md)。
+## 常用操作
 
-## 模型与推理
+以 `/` 开头的是你在 Pi 里输入的命令。其余是模型按需调用的工具，直接描述目标即可。
 
-预设包含 9 个模型。通过 pi 原生 `/thinking` 选择推理档位，实际可用档位取决于模型与服务端支持。
+| 想做什么 | 入口 | 使用提示 |
+| :--- | :--- | :--- |
+| 定位实现 | `fffind` · `ffgrep` | 按路径找文件，按符号找定义 |
+| 跟进长任务 | `/bg` · `/bg-list` · `jobs` | 前台命令默认等待 120 秒，超时转后台继续运行 |
+| 分解工作 | `todo` · `agent_bg` | 跟踪依赖，让子代理独立调查 |
+| 检查或撤回修改 | `/diff` · `/checkpoint` · `/undo` · `/redo` | 先看差异，再按会话轮次恢复本地文件 |
+| 管理长会话 | `/context` · `/compact` · `/keepwarm` | 查看占用、压缩上下文、调整缓存刷新上限 |
+| 切换模型 | `/model` · `/thinking` | 新建 `/new` 会话时沿用当前模型和推理档位 |
+| 选择开发方法 | `/skills` | 管理 28 个内置技能及自行安装的技能 |
+| 验证页面 | `/mcp` | 查看浏览器连接，检查交互、请求和性能 |
+| 访问远程主机 | `/termius` | 按需安装、登录，逐台设置线路与权限 |
 
-| 模型 | 默认推理强度 |
-|---|---|
-| GPT-6.3 Astra | `medium` |
-| Claude Sonnet 5.6 | `xhigh` |
-| Claude Opus 5.6 | `high` |
-| Claude Fable 5.2 | `medium` |
-| GPT-6.2 Sol、GPT-6.1 Terra、GPT-6 Luna | `max` |
-| Claude Haiku 5.5、DeepSeek V4.1 Flash | `max` |
+> [!TIP]
+> 用 `/pi-preset language zh` 切换预设界面和默认 Git 文案语言。`en` 选英文，`auto` 跟随系统。对话仍跟随用户，Pi 原生界面和第三方扩展不变。
 
-## 功能索引
+## 文档导航
 
-| 功能 | 入口 | 说明 |
-|---|---|---|
-| 代码检索 | `fffind`、`ffgrep` | 搜索文件、文本和符号定义 |
-| 任务管理 | `todo` | 跟踪进度、负责人和任务依赖；需要决策时直接在对话中按编号回复 |
-| 后台任务 | `bash`、`bash_bg`、`jobs`、`monitor`、`agent_bg` | 前台命令默认 120 秒转后台，支持检查进度、事件监控和独立上下文子代理 |
-| 变更管理 | `/undo`、`/redo`、`/diff`、`/checkpoint` | 查看差异，按会话轮次恢复文件 |
-| 上下文 | `/context`、`/compact`、`/keepwarm` | 分析上下文占用、压缩会话、管理缓存刷新 |
-| 技能库 | [`/skills`](docs/skills-store.md) | 按任务、会话或项目加载技能 |
-| 浏览器 | [`/mcp`](docs/mcp.md) | 通过 Chrome DevTools 检查页面、网络请求和性能 |
-| SSH | [`/termius`](docs/mcp.md) | 管理主机、连接线路、访问权限和操作记录 |
-| 终端界面 | [`/vibrant-footer`](docs/extensions.md) | 显示模型、上下文、费用、缓存和 MCP 状态 |
+| 使用阶段 | 指南 |
+| :--- | :--- |
+| 安装与配置 | [同步、更新与排错](docs/setup.md) · [模型与推理档位](docs/models.md) · [环境变量](docs/setup.md#环境变量) |
+| 日常开发 | [工具与状态栏](docs/extensions.md) · [开发技能速查](docs/skills-zh.md) · [管理技能库](docs/skills-store.md) |
+| 外部服务 | [浏览器](docs/mcp.md#浏览器) · [SSH 与主机权限](docs/mcp.md#首次连接-ssh) · [Termius 设计](docs/termius-design.md) |
+| 开发维护 | [本地开发与测试](docs/development.md) · [助手指令设计](docs/agent-guidance.md) · [评测方法](bench/README.md) |
 
-### 技能与工具权限
+**权限边界** · Pi 和扩展以启动账号的权限运行。文件快照不能撤销推送或远端操作；[工具输出脱敏](docs/extensions.md#工具输出脱敏)不保护你手动输入的内容。请勿在对话中粘贴密钥。对不可信项目，使用隔离的低权限环境。
 
-**技能管理**：内置 `git-conventions` 和 [Matt Pocock 的 27 个技能](docs/skills-zh.md)。默认让模型按需选择 Git、排错、TDD、模块设计和 PR 写作。使用 `/skill:grill-me` 讨论方案，或用 `/skill:grill-with-docs` 同步维护术语和架构决策。技能不是操作授权。
-
-**本机权限**：Pi 和扩展以当前账号运行。项目信任提示、工具输出脱敏与文件快照不能隔离恶意代码，也不能撤销推送或远端操作。对不可信项目请使用单独的低权限环境；不要向不可信模型服务发送代码或凭据。
-
-**远程访问**：首次使用 SSH 时，通过 `/termius` 安装本地服务并登录。凭据由本地服务管理。请核对主机指纹、访问级别和操作范围，勿将密钥直接写入对话。
-
-## 配置选项
-
-执行 `/pi-preset language zh`、`en` 或 `auto`（默认跟随系统）。预设界面和默认 Git 文案使用所选语言，日常对话跟随用户，明确指定的文案语言优先。此设置不改变 Pi 原生界面和第三方扩展的语言。
-
-<details>
-<summary>环境变量与默认值</summary>
-
-| 变量 | 默认值 | 用途 |
-|---|---|---|
-| `PI_PRESET_LANG` | 系统语言 | 指定 `zh` 或 `en`，优先于菜单设置 |
-| `PI_CACHE_RETENTION` | `long` | 请求较长的提示缓存保留时间 |
-| `PI_PRESET_KEEPWARM` | 开启 | 空闲时刷新缓存；设为 `off` 停用 |
-| `PI_PRESET_KEEPWARM_MAX_IDLE` | 不限 | 设置最长空闲时间，例如 `3h` |
-| `PI_PRESET_KEEPWARM_MAX_WARMS` | `7` | 连续空闲期间的刷新次数上限 |
-| `PI_PRESET_BG_CHECK` | 300 秒 | 未指定预计时长时的首次进度检查 |
-| `PI_PRESET_EDIT_LINES` | `16` | 折叠状态下显示的编辑行数 |
-| `PI_PRESET_FOOTER_LABELS` | 关闭 | 设为 `1` 显示状态栏文字标签 |
-| `PI_PRESET_WORKING_STYLE` | 开启 | `off` 关闭协作、推荐、表达和 Git 文案语言提示 |
-
-</details>
-
-## 开发与验证
-
-```bash
-npm ci
-npm test
-npm run test:termius  # 需要 uv
-```
-
-在本仓库中执行 `/skill:preset-upstream` 可检查上游变更，确认后再同步。版本管理、调试方法和仓库结构见 [开发指南](docs/development.md)。
-
-设计资料：[编程助手指令与模型分工](docs/agent-guidance.md)。
-
-## 许可证
-
-本项目采用 MIT 许可证。第三方组件保留各自的许可证，见[组件来源](vendor/UPSTREAM.json)及 [Matt Pocock 技能许可](skills-store/mattpocock/LICENSE)。
+**许可** · 本项目采用 [MIT](LICENSE)。第三方组件保留各自许可，见[组件来源](vendor/UPSTREAM.json)和 [Matt Pocock 技能许可](skills-store/mattpocock/LICENSE)。

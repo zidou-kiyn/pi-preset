@@ -1,130 +1,136 @@
-# MCP servers
+# 浏览器与远程主机
 
-## Codemode exposure
+[pi-preset](../README.md)　/　[浏览器](#浏览器) · [首次连接 SSH](#首次连接-ssh) · [访问级别](#主机与访问级别) · [线路](#线路与代理) · [实现设计](termius-design.md)
 
-Both servers use `exposure: "codemode"`. Discover signatures with `api("mcp__chrome_devtools")` or `api("mcp__termius")`, then call `tools.mcp__chrome_devtools__navigate_page(...)` or `tools.mcp__termius__exec(...)` in a codemode script. Filter large snapshots and logs before returning them to the model.
+| 想做什么 | 入口 | 首次使用 |
+| :--- | :--- | :--- |
+| 检查页面、网络和性能 | `/mcp` | 同步预设后确认 Chrome DevTools 已启用 |
+| 通过 Termius 使用 SSH 和 SFTP | `/termius` | 本地安装服务、登录、核对主机与访问级别 |
 
-## Browser: the chrome-devtools MCP server
+`/pi-preset health` 只检查本地状态。判断能否实际使用，需要打开测试页面或在主机详情里测试连接。
 
-Google's [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) runs through pi's built-in MCP support instead of a browser extension. **Sync preset** adds it to `~/.pi/agent/mcp.json`, pinned (`chrome-devtools-mcp@1.17.0`, installed with the preset and launched by `node scripts/chrome-devtools.mjs`, never fetched at runtime), with telemetry, CrUX lookups, and update checks off, and codemode exposure (its tools are called from scripts). On the first browser call it starts its own Chrome with a separate profile. pi announces the session's working directory as the MCP root, so tools that read or write local files (screenshots saved to a path, `upload_file`) stay inside that directory and the temp directory. Turn it off in `/mcp`; the sync does not own `enabled`. Bump the version in `src/manifest.ts` after reading its changelog.
+## 浏览器
 
-## SSH: the Termius MCP server
+[Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp) 通过 Pi 原生 MCP 接入，无需安装浏览器扩展。
 
-[`vendor/termius-mcp`](../vendor/termius-mcp) is [MiaM1ku/termius-mcp](https://github.com/MiaM1ku/termius-mcp) (Python, BSD, a fork of the official Termius CLI), hardened here, and [`extensions/termius.ts`](../extensions/termius.ts) installs and registers it. The agent can list your Termius hosts and run commands or move files on them over SSH with the hosts' own usernames, passwords, and keys, without ever seeing those secrets. You decide per host whether the agent may touch it at all, what it may do without asking, and how it is reached. The design and the decisions behind it are in [termius-design.md](termius-design.md).
+1. 运行 `/pi-preset` 同步，重启后在 `/mcp` 查看 `chrome-devtools`。
+2. 确认本机有可用的 Chrome。第一次调用时服务启动独立浏览器配置，不沿用日常浏览器的登录状态。
+3. 让 Pi 打开你正在开发的页面，操作后检查实际页面，而不只看点击是否成功。例如：
 
-### The /termius menu
+> 打开本地预览地址，切换到窄屏后展开菜单。确认导航链接是否可见，并列出控制台错误。不要提交表单。
 
-`/termius` opens one menu. The top shows the live state and fills in as it arrives; below are only the actions that apply:
+同步在 `~/.pi/agent/mcp.json` 写入[本地启动脚本](../scripts/chrome-devtools.mjs)，使用随预设安装的 1.17.0 版本，关闭使用统计、CrUX 查询和更新检查。不会在调用时临时下载包。在 `/mcp` 停用后，再次同步保留停用状态。
 
-- **Not installed:** *Install the MCP server* and on/off. The first `/termius` installs it on its own (it only asks when uv has to be installed first).
-- **Signed out:** *Sign in*, *Recent activity* (when there is any), on/off.
-- **Signed in:** a status line with the account, host count, last sync, and whether the server is on (the global level and route show next to their items); items **Hosts**, **Global access level**, **Global route**, **Proxy**, **Recent activity**, **Sign out**, on/off.
+Pi 将会话工作目录声明为 MCP 根目录。保存截图、上传文件等本地文件操作受工作目录和临时目录限制。页面和网络请求仍可能包含敏感信息，返回模型前只保留必要片段。
 
-↑↓ wrap around, number keys pick, a list taller than half the screen scrolls, Esc goes back one level; after an action the menu returns with its result on top. There is no sync item: the server keeps the host list fresh on its own (see Sync below), and `/termius sync` still forces a pull. Menus and dialogs follow the preset's UI language (English or Chinese, see [Language](../README.md#配置选项)); what the model reads stays English.
+## 首次连接 SSH
 
-**Hosts** lists every host, one row each: label, address, route (`→bastion` through a jump host, `⇢bastion` with the first hop through the proxy, `direct`, `proxy`), and the host's own level (`·` = follows the global level). Marks show what is special: `new` (synced since you last set levels), `temp: …` (a temporary level), `this session` (allowed for this session), `jump ×n` (n hosts reach their target through it). Typing filters on label, address, tags, route, and level; Space selects several hosts, and Enter then opens a batch editor for their level, route, temporary level, or session allows. Enter on one host opens its page: address, port, user, tags, the route in full (or why it cannot be used), the effective level and where it comes from, and the actions **Access level**, **Route**, **Proxy URL for this host** (when its route uses a proxy), **Temporary level for this session**, **Revoke this session's allow**, and **Test connection**, which connects along the route one hop at a time, signs in, runs nothing, and shows each hop with its time (or the hop that failed).
+> [!IMPORTANT]
+> 默认全局级别 `auto` 会直接执行判定为只读的操作。如果希望首次操作逐项确认，先设为 `review`。只检查状态时建议使用 `read-only`。
 
-**Recent activity** pages through the log of remote calls: time, host, who let it run (`auto`, `approved`, `session`, `denied`, `refused`), exit code or error, route, and the command or file action. The output is never logged. The newest 500 calls are kept in `activity.jsonl` next to the server's `config.json` (mode 0600, off limits to agent tools); sign-out keeps it, and the view can clear it.
+1. 打开 `/termius`。首次使用会安装本地 Python 服务；如果还需要安装 uv，会先询问。
+2. 在菜单登录，按需完成双重验证或在 Termius 应用中批准设备。**密码只填本地登录框，不要发到对话里。**
+3. 先检查全局级别和线路，再打开主机列表。核对地址、端口、用户、跳板机和实际生效的访问级别。
+4. 选择「测试连接」。它会逐跳认证并显示耗时、失败位置和主机指纹，不运行远程命令。
 
-Typed subcommands skip the menu:
+### 主机指纹
 
+首次连接会记录主机密钥，默认保存在 `~/.termius/known_hosts`，可用 `TERMIUS_KNOWN_HOSTS` 指定路径。若密钥变化，该跳在认证前暂停。用服务器控制台或另一可信渠道核对 SHA256 指纹。
+
+| 选择 | 结果 |
+| :--- | :--- |
+| 拒绝（默认） | 终止本次连接。不确定时选此项 |
+| 仅信任这次连接 | 仅放行当前握手，不改已保存的密钥 |
+| 替换已保存的密钥并连接 | 固定当前显示的地址、端口和密钥，不授予命令权限 |
+
+按 Esc、超时、关闭弹窗或没有交互界面都会拒绝。主机详情的 SSH 主机密钥页可检查指纹。忘记密钥会让共用该地址和端口的条目重新进入首次信任状态，优先替换已核实的密钥。
+
+## 主机与访问级别
+
+主机列表可按名称、地址、标签、线路和级别筛选。空格多选，Enter 批量编辑，Esc 返回。`·` 表示继承全局级别，`new` 表示新增主机，`jump ×n` 表示有 n 台主机经它中转。
+
+优先级为 **本会话临时级别 → 主机级别 → 全局级别**。下表为没有额外会话放行时的行为。
+
+| 级别 | 只读操作 | 写入或未识别操作 | 识别出的高危操作 |
+| :--- | :---: | :---: | :---: |
+| `off`（仅单台） | 拒绝 | 拒绝 | 拒绝 |
+| `read-only` | 执行 | 拒绝 | 拒绝 |
+| `review` | 询问 | 询问 | 询问 |
+| `auto`（默认） | 执行 | 询问 | 询问 |
+| `trusted` | 执行 | 执行 | 询问 |
+
+- **禁用**：`off` 从模型的主机清单隐藏该主机，直接访问返回 `host_disabled`。它仍可作为其他主机的跳板。
+- **只读**：每段管道都必须符合固定规则，例如 `df`、`git log`、`systemctl status`。输出重定向、命令替换、提权、后台执行和未知用法按写入处理。`files get` 会在本地写文件。
+- **高危**：系统目录递归删除、磁盘写入、关机、清空防火墙、停用 SSH 等命中规则时，即使已经信任或会话放行也要单次确认；只读级别直接拒绝。规则无法识别所有风险。
+
+审批框会展示目标、线路、命令、级别和原因。可以放行一次、允许本会话、永久信任，也可以拒绝、禁用主机或说明拒绝原因。高危操作不提供长期放行。无界面模式下需要询问的调用会被拒绝。
+
+**会话放行不覆盖明确拒绝。** 临时调整只读权限请在主机详情中更改临时级别。临时级别和会话放行可跨 `/reload`，但在 `/new`、切换会话或退出后清除，`/resume` 不恢复。状态栏显示非默认全局线路、临时授权主机数 `+n`，执行时显示主机名。
+
+## 线路与代理
+
+**线路决定怎么走，代理设置决定用哪个代理。** 单台设置优先于全局设置。选定线路失败时不会改走另一条线路；强制使用代理却没有可用代理时会报错。
+
+| 线路 | 有 Termius 跳板链 | 没有跳板链 |
+| :--- | :--- | :--- |
+| `termius`（默认） | 直连第一跳，依次通过跳板 | 按代理设置和绕过名单 |
+| `termius-proxy` | 强制经代理连接第一跳，再走跳板 | 与 `termius` 相同，按代理设置和绕过名单 |
+| `direct` | 忽略跳板与代理，直连目标 | 直连目标 |
+| `proxy` | 忽略跳板，经代理连接目标 | 经代理连接目标 |
+
+组继承的跳板链和嵌套跳板链会按顺序展开。每一跳使用各自的凭据并校验主机密钥。`host` 显示实际线路和等效 SSH 命令，`exec`、`files` 的结果报告本次线路。
+
+`/termius proxy` 可选系统环境、指定 URL 或关闭。单台主机可覆盖代理 URL。
+
+- `system`：读取 `ALL_PROXY`、`HTTPS_PROXY`、`HTTP_PROXY`（含小写）及 `NO_PROXY`。
+- URL：支持 SOCKS5、SOCKS5H、SOCKS4、SOCKS4A 和 HTTP CONNECT。默认绕过回环、私网、链路本地地址和 `*.local`，可配置 `proxyBypass`。
+- `off`：不提供全局代理。强制代理的线路不使用绕过名单。
+
+**没有跳板链时，`termius-proxy` 不保证经过代理。** 如果目标必须经代理访问，选择 `proxy`。显式设置的单台代理地址优先于全局设置，不套用全局绕过名单。详见[线路选择逻辑](../vendor/termius-mcp/termius/policy.py)。
+
+## 命令速查
+
+| 命令 | 作用 |
+| :--- | :--- |
+| `/termius setup` | 安装本地服务 |
+| `/termius login` · `/termius logout` | 登录或退出。退出清理主机缓存，保留主机设置与活动记录 |
+| `/termius status` · `/termius sync` | 查看状态或强制从云端拉取 |
+| `/termius enable` · `/termius disable` | 持久启停服务；在 `/mcp` 切换 Termius 仅影响当前会话 |
+| `/termius mode review` | 全局逐次审批；旧值 `dangerously` 等同 `trusted` |
+| `/termius host <名称或ID> read-only` | 单台设为只读；改为 `inherit` 恢复继承 |
+| `/termius route direct` | 全局直连，忽略跳板与代理 |
+| `/termius proxy system` | 使用系统代理设置 |
+
+`mode`、`route`、`proxy` 不带参数时打开对应菜单。
+
+## 同步与排错
+
+同步只从 Termius Cloud 拉取，不上传本地修改。登录成功后立即拉取；首次拉取失败不会撤销登录。如果使用已有缓存，结果可能标有 `stale`，执行变更前请核对目标。
+
+| 现象 | 处理 |
+| :--- | :--- |
+| 主机信息旧 | `hosts`、`host` 和菜单列表在缓存超过 10 分钟后刷新；`exec`、`files`、`inventory` 默认超过 300 秒刷新，可设 `TERMIUS_SYNC_TTL`。立即拉取用 `/termius sync` |
+| `not_signed_in` 或 `vault_password_required` | 从本地菜单重新登录，检查钥匙串是否解锁 |
+| 某一跳失败 | 测试连接，逐跳核对代理、地址和指纹。不建议直接改成绕过跳板的线路 |
+| `timed_out: true` | 默认 60 秒含所有跳板和审批等待。超时或按 Esc 会断开通道，**远程进程可能仍在运行**，先查状态再重试 |
+| 输出不完整 | 命令输出超过 200,000 字符保留首尾；文件单次读至多 200,000 字节，按 `offset`、`length` 分段，负偏移可读末尾 |
+
+「最近活动」保留最近 500 条调用的时间、主机、线路、审批结果、命令或文件动作和退出状态，不记录输出。可在菜单清空。**命令文本也可能敏感。**
+
+## 凭据与文件
+
+登录信息通过本地服务的标准输入传递，不经模型、MCP 参数、命令行或环境变量。新登录优先使用系统钥匙串。不可用时，首次改用本地加密文件需确认；机器和账号标识派生的保护不等于独立密码。已有登录保留原存储方式。
+
+服务端会遮蔽已知保险库凭据和私钥块。标记**不能还原**，含标记的命令、文件写入或上传会返回 `redacted_content`。请只修改其他字段，避免把脱敏后的全文写回。
+
+本地防护会限制工具访问凭据目录、配置和钥匙串，即使关闭服务也继续生效。**这些限制不是系统隔离。** Pi 与扩展以启动账号运行；有严格隔离要求时使用独立低权限账号。
+
+## 工具调用方式
+
+两种服务都使用 `exposure: "codemode"`。以下是给扩展开发者的查询方式，不是终端命令：
+
+```js
+return await api("mcp__chrome_devtools")
 ```
-/termius login            sign in: email + password, or Google; asks for the 2FA code / app approval when Termius wants one
-/termius logout           sign out and wipe the local host cache (host settings and the activity log stay)
-/termius enable           start the MCP server and keep it on in every session (disable: off in every session)
-/termius mode  <level>    global access level: read-only | review | auto | trusted (dangerously = trusted)
-/termius route <mode>     global route: termius | termius-proxy | direct | proxy
-/termius proxy <proxy>    system | off | socks5://… | http://…  (which proxy; routes decide who uses it)
-/termius host <name> <level|inherit>   one host's access level, by label or id
-/termius status           the menu's status lines as one message (also in print mode)
-/termius sync             pull the host list now
-/termius setup            install the server (installs uv first if neither uv nor Python 3.9+ is there)
-```
 
-`mode`, `route`, and `proxy` without a value open their sub-menu.
-
-### Access levels
-
-Each host has an access level, or follows the global one (default `auto`). A host's level comes from, first match: its temporary level for this session, its own level, the global level.
-
-| Level | Reads (read-only commands, list/stat/read/get) | Writes | Catastrophic commands |
-|---|---|---|---|
-| `off` | refused | refused | refused |
-| `read-only` | run | refused without asking | refused |
-| `review` | ask | ask | ask |
-| `auto` | run | ask | ask |
-| `trusted` | run | run | ask |
-
-- **`off`** hides the host from the agent: `hosts` leaves it out (and says how many are hidden), and `host` / `exec` / `files` naming it fail with `host_disabled`. The server enforces this itself. A disabled host still works as a jump host for other hosts; the list notes it.
-- **Catastrophic commands** ask at every level, a session allow included: `rm -r` of `/` or a system directory, `mkfs*`, `wipefs`, `dd of=/dev/…`, writing partitions, `reboot` / `shutdown` / `poweroff` / `init 0|6`, flushing or turning off the firewall, stopping or disabling `sshd`, `userdel`, recursive `chmod` / `chown` of `/` or a system directory, `kill 1`, fork bombs. They are matched behind `sudo`, `env`, `timeout`, inside `sh -c '…'` and command substitutions. On a read-only host they are refused.
-- **Reads** use fixed rules, not a model: a command is read-only only when every pipeline segment is an allowlisted read-only program (`ls`, `cat`, `tail`, `grep`, `df`, `ps`, `systemctl status`, `docker ps/logs`, `kubectl get/logs`, `journalctl`, `git log`, …) with no output redirection, command substitution, `sudo`, or backgrounding. Anything unrecognised counts as a write, so a gap in the rules costs a question, never a silent change.
-
-The approval dialog shows the command, the host's address, the route this call takes, the effective level, and why it asks ("systemctl restart is not a read-only subcommand", or a red "catastrophic: reboots or powers off the host"). It offers *Allow once*, *Allow everything on this host for this session*, *Always trust this host* (saves `trusted`), *Deny*, *Deny and disable this host* (saves `off`), and *Deny and tell the agent why* (your words become the block reason, so the agent follows them instead of retrying). For a catastrophic command only *Allow once* and the deny choices are offered. Calls that arrive while a dialog is open wait their turn and are checked again, so allowing a host for the session settles the calls queued behind it. Without a UI (`pi -p`), calls that would ask are refused.
-
-Session allows and temporary levels are keyed by the host's cloud id, so they hold whether the agent names the host by label or by id. They survive `/reload` (kept as a custom session entry, never in the model's context) and end with `/new`, a switch to another session, or quitting pi; a later `/resume` of the session does not bring them back.
-
-The agent sees each host's effective level: `hosts` and `host` rows carry `access`, `access_source` (`temporary`, `host`, `global`), and `session_allowed`, and the tool descriptions say that read-only hosts refuse writes, so it can ask you before trying.
-
-### Routes
-
-A route says how a host is reached. The global route applies to every host without one of its own:
-
-| Route | Hosts with a Termius jump host chain | Hosts without one |
-|---|---|---|
-| `termius` (default) | the chain, first hop dialed directly | the proxy setting (bypass list applies) |
-| `termius-proxy` | the chain, first hop through the proxy | the proxy setting |
-| `direct` | straight to the address, no chain, no proxy | direct |
-| `proxy` | through the proxy straight to the address, no chain | through the proxy |
-
-Switching networks usually means changing the global route once and overriding the exceptions per host. A route is followed exactly: if it does not connect, the call fails; nothing falls back to another route, and a route that needs a proxy when none is configured is an error rather than a direct connection. Every `exec` and `files` result lists the route taken; `host` shows the effective jump hosts, proxy, and an equivalent `ssh -J …` command.
-
-Termius host chains work as in Termius: through each jump host in order, each hop with its own credentials and its own pinned host key. A chain set on a group applies to its hosts, and a jump host that has a chain of its own is reached through that chain first.
-
-**Proxy** (`/termius proxy`) only says which proxy to use:
-
-- `system` (the default): pi's `ALL_PROXY`, `HTTPS_PROXY`, or `HTTP_PROXY` (any case), with `NO_PROXY`;
-- a URL: `socks5://`, `socks5h://`, `socks4://`, `socks4a://`, or `http://` (CONNECT), `user:password@` allowed. Loopback, private, and link-local addresses and `*.local` names stay direct under the `termius` routes, unless `proxyBypass` in `config.json` lists other ones;
-- `off`: none.
-
-A host can have its own proxy URL, which replaces the setting wherever its route uses a proxy. The `proxy` and `termius-proxy` routes use the proxy without the bypass list: you picked them on purpose.
-
-### Footer
-
-When the termius setup is not the default, the footer shows a small segment: the global route if it is not `termius`, and `+n` for hosts with a session allow or a temporary level (narrow terminals keep just the count); while a call runs, the host's label. Nothing shows when everything is default.
-
-### Settings file
-
-Everything above lives in `~/.pi/agent/termius-mcp/config.json` (mode 0600, replaced atomically): `mode` (global level), `route`, `proxy`, `proxyBypass`, `enabled`, `hosts` (per cloud id: `level`, `route`, `proxy`, and a `label` for display), and `knownHosts` (the baseline for the `new` mark; the first host list loaded becomes it). The server reads `hosts.*.level == "off"`, the routes, and the host proxy URLs from it on every call (`TERMIUS_MCP_POLICY`), so a change applies to the next call without a restart; an unreadable file fails closed. Settings are per machine; sign-out keeps them.
-
-### Server
-
-**On and off.** pi registers Termius from this extension, not from `mcp.json`, and pi's `/mcp` saves on/off for such a server only for the current session. `/termius disable` disconnects it at once and writes `"enabled": false` to `config.json`, so later sessions, `/reload`, and other open sessions at their next start leave it off; `/termius enable` starts it again. The local guard that keeps other tools away from `~/.termius` and the keychain entry stays active either way.
-
-**Lifetime.** pi starts each MCP server in its own process group and ends the group when the session ends, also on SIGTERM / SIGHUP (closing the terminal); if pi is killed outright, the servers see their input close and exit. Checked for chrome-devtools (including the Chrome it launched) and Termius with SIGTERM, SIGHUP, and SIGKILL: nothing was left a second later. The Termius server also exits within a second when pi dies during a long `exec`, instead of finishing the command first.
-
-**Timeouts and cancelling.** The `timeout` of `exec` and `files` (default 60 s) caps the whole call, every jump host included. A command that is still running then has its channel closed, and the agent gets the output so far with `timed_out: true` (the remote process may keep running). Each call runs in its own thread, so a long `exec` does not hold up `status` or other calls. While a call runs, the server sends a progress notification every 15 s; pi restarts its 60 s request timeout on each one, so an `exec` with `timeout: 600` gets its full ten minutes instead of being cut off by pi at 60 s. Output over 200000 characters keeps its start and its end; `files read` returns up to 200000 bytes at a time, with `offset` / `length` for the rest (a negative offset reads the tail of a log). Pressing Esc in pi cancels the call and closes its SSH connections.
-
-**Setup.** The server goes into its own environment under `~/.pi/agent/termius-mcp/venv-<hash>`, built with [uv](https://docs.astral.sh/uv/) (which also fetches a Python when there is none) or a local Python 3.9+. It works the same on Linux, macOS, and Windows. When a preset update changes the vendored code, the next session builds a new environment next to the old one and moves its server over once the build succeeded (`installed.json` names the current one). Rebuilding in place failed on Windows, where a server still running in another pi window keeps its `termius.exe` locked; now that old environment is only removed later, keeping the current and the newest previous one, and skipped while still in use.
-
-**Sign-in.** `/termius login` asks in pi's own masked prompts and hands the answers to the server process on stdin (`termius login-json`). They never pass through the model, the MCP protocol, the command line, or the environment. Two-factor accounts are asked for the authenticator code; a "approve this device" request waits until you approve it in the Termius app. New logins prefer the OS keychain. If unavailable, Pi explains the weaker local encrypted file and asks before storing the choice. File protection derived from machine and account identifiers is not a separate password. An existing backend stays in place, even if a keychain becomes available later; the menu shows the selected backend. A locked existing keychain is not permission to migrate. Signing in also pulls the host list right away, so the menu and the agent see your hosts at once; if that first pull fails, the sign-in still stands and the next host call retries it. The menu's host list and connection test use two more `login-json` actions (`hosts`, `test`) that return no secrets.
-
-**Sync.** One way, Termius Cloud to the local cache: the server downloads the vault, decrypts it with the vault password remembered at sign-in, and replaces its cache. It never uploads anything. A pull happens:
-
-- on sign-in (a failed first pull leaves the sign-in valid);
-- on `hosts` / `host` and when the menu's host list opens, when the cache is over 10 minutes old; if the pull fails they answer from the cache, marked `stale`;
-- on `exec` / `files` / `inventory` when the cache is over `TERMIUS_SYNC_TTL` seconds old (default 300, about 3 s per pull); if that pull fails they also answer from the cache, marked `stale`, so a Termius Cloud outage does not stop SSH to hosts already cached (a host whose address now points at another machine still fails on its pinned host key);
-- on `status` only when signed in but never synced;
-- always on the `sync` tool and `/termius sync`.
-
-Without a sign-in or a remembered vault password, the calls fail with `not_signed_in` / `vault_password_required`.
-
-**What the model gets.** Seven tools: `status`, `sync`, `hosts`, `host`, `exec`, `files` (SFTP list/stat/read/get/put/write/mkdir/rm/rename), `inventory`. Host rows carry the cloud id, tags, the route, and (added by pi) the access level. Compared with upstream:
-
-- No tool takes or returns a secret. The `login`, `login_complete`, and `logout` tools, which took the vault password as a model-visible argument, are gone; `sync` has no password argument; snippets are listed by label only, since their scripts can hold credentials.
-- Every result is scrubbed: any identity password, key passphrase, private key, or the vault password in command output or file content becomes a labelled marker such as `[redacted:password of identity "web"]` (the label names the credential, never its value, so the agent can tell secrets apart), and any PEM/OpenSSH private key block becomes `[redacted:private key]`. This also covers base64 file content (binary or non-UTF-8 files: UTF-8, GBK, and UTF-16 spellings of a secret) and a piece of a secret left at the edge of a cut output or a partial read. Only the result changes; the remote files stay as they are.
-- The markers cannot be turned back into secrets: they stand for the logins of your servers, and swapping them back on the remote side would let an injected command send them anywhere. Writing one back would replace the real value with the marker text, so `exec` commands, `files write` content, and the local file of `files put` that contain a marker are refused (`redacted_content`), with a hint to change only the other parts or copy the file unchanged with `get` and `put`.
-- Host keys are pinned on first connection in `~/.termius/known_hosts` (override: `TERMIUS_KNOWN_HOSTS`). A different key stops the handshake **before authentication** on that hop. In the interactive TUI, compare the new SHA256 fingerprint with the server console or another trusted source. **Deny** is the default. **Trust only this connection** leaves the saved key alone; **Replace saved key and connect** pins the exact key shown for that address and port. Neither grants command permissions. Esc, a missing UI, a closed prompt or a timeout refuses the connection. The call's timeout still applies while you decide.
-- In **Hosts → host → SSH host keys**, inspect saved fingerprints or run **Test connection** to see each hop's key without running a command. Forgetting a key requires confirmation and restores first-use trust for every entry sharing that address and port; prefer replacing a verified key instead. Only the local UI can answer the prompt, not MCP arguments. The extension and its SSH processes authenticate requests and decisions on a per-session IPv4 loopback port. A random challenge binds each reply to one handshake.
-- Upstream dropped Termius's host chains when syncing, so every host was dialed directly; here they are kept and followed (see Routes).
-
-**Local guard.** The agent's own tools run as your user, so it could in principle read the server's encrypted cache in `~/.termius`, ask the OS keychain for the vault password, or read the server process. The extension blocks tool calls whose paths or commands point there (`~/.termius`, keychain lookups mentioning termius, `/proc/<pid>/mem|environ`, `gdb -p`, …), and `files get` / `files put` cannot write to or upload from `~/.termius` or the server's directory (a `get` there would replace `config.json`, the levels and routes the approvals rest on, with remote content). The server refuses those paths too, after resolving symlinks. It also blocks running the server's own code outside the MCP tools: starting the installed server or `termius` CLI, importing the `termius` package, or running Python against the vendored source other than its test suite, and reading or writing the server's directory (its `config.json` holds the access levels and may hold a proxy password). The server decrypts the vault with the remembered password, so a script on top of it could read every credential, and calling it directly would skip the access levels. This stops the ordinary ways and makes intent visible; it is not an isolation boundary against an agent deliberately working around it as the same OS user. Running the server as a separate OS user would be that boundary.
+SSH 使用 `api("mcp__termius")`。按返回签名调用 `tools.mcp__chrome_devtools__navigate_page(...)` 或 `tools.mcp__termius__exec(...)`。先在脚本中过滤大快照和日志，再返回必要结果。Termius 暴露 `status`、`sync`、`hosts`、`host`、`exec`、`files`、`inventory`，不提供模型登录工具。

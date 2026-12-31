@@ -1,75 +1,61 @@
-# The skill store
+# 管理技能库
 
-Pi lists skills from its standard directories in the system prompt. The [skill store](../extensions/skills-store.ts) keeps additional skills on disk and exposes only enabled entries through `resources_discover`. A project skill applies only to its own project.
+[pi-preset](../README.md)　/　[开发技能速查](skills-zh.md) · [启用范围](#启用范围) · [安装与导入](#安装与导入)
 
-## Two layers
+**启用**决定技能在哪里可用，**调用**才是让模型按这套方法工作。输入 `/skills` 搜索已安装的技能，查看 `SKILL.md`、切换范围或关闭。选择分组标题可以批量操作。
 
-| Layer | Where | What |
-|---|---|---|
-| Bundled | `skills-store/<group>/<name>/` in the preset | Shipped with the preset, **not** listed in `package.json` `pi.skills`, so pi never loads them on its own |
-| Local | `~/.pi/agent/pi-preset/skills/<name>/` | Installed from GitHub, created with the tool, or moved in from pi's own directories |
+## 默认有哪些技能
 
-Same name: the local one wins.
+| 类别 | 数量 | 可用方式 |
+| :--- | ---: | :--- |
+| 模型可发现 | 5 | `git-conventions`、`diagnosing-bugs`、`tdd`、`codebase-design`、`pr`，模型按任务判断是否使用 |
+| 仅用户调用 | 16 | 默认提供斜杠命令，例如 `/skill:grill-me`；不放入系统提示供模型自动选择 |
+| 其他内置技能 | 7 | 需要时在菜单中启用；部分也会作为关联资料读取 |
 
-## Groups
+默认值只应用一次，手动关闭后不会在每次启动时重开。标注 `disable-model-invocation: true` 的技能不会因改成全局启用而变为自动匹配项。
 
-Every skill belongs to a group, and the menu shows the store group by group: bundled groups first (`pi-preset` on top), then one group per repository skills were installed from (`owner/repo`, read from the install record), then `local` for skills created with the tool or moved in from pi's directories. A group row shows how many of its skills are on; selecting it enables all of them at a level, turns them all off, checks or installs updates for the whole group, or removes it.
+## 启用范围
 
-The preset bundles `git-conventions` and 27 skills under `skills-store/mattpocock/`. Five skills are enabled for model discovery by default: `git-conventions`, `diagnosing-bugs`, `tdd`, `codebase-design`, and `pr`. New defaults apply once; turning one off sticks.
+以下命令在 Pi 内分别输入。例如，想临时试用审查技能，可先启用，再输入 `/skill:code-review` 并说明审查范围。
 
-Matt's 16 skills marked `disable-model-invocation: true` are also enabled by default, as **user commands only**. Pi keeps them out of the system prompt. For example, type `/skill:grill-me my proposal` or `/skill:handoff`. Turn them off or change their level like any other skill.
+```text
+/skills list
+/skills enable code-review session
+/skills off code-review
+```
 
-When an upstream instruction calls the Skill tool, Pi reads the named sibling's SKILL.md at that step. For native commands, the extension supplies `grilling` with `grill-me`, and both `grilling` and `domain-modeling` with `grill-with-docs`, `wayfinder`, `triage`, and `improve-codebase-architecture`. These references do not change activation levels. Local replacements do not receive bundled instructions.
+| 范围 | 有效期 | 保存位置（相对 `~/.pi/agent/pi-preset/`） |
+| :--- | :--- | :--- |
+| `session` | 当前 Pi 进程，`/new` 后仍有效，退出清除 | `skills-session-<pid>.json` |
+| `project` | 从当前目录启动的会话，不向项目写文件 | `skills-state.json`，按目录记录 |
+| `always` | 所有会话 | `skills-state.json` |
 
-Skills about your own machines do not belong in a public preset even without addresses in them: the procedures alone describe the setup. Keep those in a private repository and install them into the local store (`/skills install git@github.com:you/ops-skills.git`); that is what the store is for.
+菜单修改后空闲时会重新加载；若正在执行任务，结束后再用 `/reload`。状态栏 `⬢ n` 只统计会话级技能，星号表示有变更等待加载。**重新加载会结束后台任务。**
 
-## Levels
+## 安装与导入
 
-A skill is off, or enabled at exactly one level:
+| 来源 | 位置 | 更新方式 |
+| :--- | :--- | :--- |
+| 内置 | `skills-store/<group>/<name>/` | 随预设更新 |
+| 本地安装、导入或创建 | `~/.pi/agent/pi-preset/skills/<name>/` | 菜单手动检查和安装更新 |
 
-| Level | Lasts | Stored in |
-|---|---|---|
-| session | until pi exits (kept across `/new`) | `~/.pi/agent/pi-preset/skills-session-<pid>.json`, removed on quit; stale files are swept at startup |
-| project | every session started in this directory | `~/.pi/agent/pi-preset/skills-state.json`, keyed by directory (nothing is written into the project) |
-| always | every session | the same file |
+**同名时本地版本优先。** 内置组先显示，之后是按来源仓库分组的技能和 `local`。机器专用流程即使没有地址也可能泄露环境信息，请保存在私有仓库中。
 
-When idle, `/skills` reloads Pi after a level change. If busy, run `/reload` when ready.
+1. 输入 `/skills install <source>`。来源可为 `owner/repo`、`owner/repo@skill`、GitHub 子目录链接、Git URL 或本地目录。
+2. 仓库会浅克隆到临时目录。多项候选时选择需要的技能，检查说明和脚本后再启用。安装只复制目录，不代表信任其中的操作。
+3. 安装记录 `.pi-preset-source.json` 保存来源、路径和提交。检查更新时用 `git ls-remote` 对比，不在启动时自动检查。
 
-## `/skills`
+首次打开菜单时，如 `~/.pi/agent/skills` 或 `~/.agents/skills` 有技能，可以选择导入。原件移至 `~/.pi/agent/pi-preset/skills-import-backup/<stamp>/`。拒绝后不会反复提示，仍可从菜单导入。
 
-Type to filter installed skills. Select a skill to change its level, turn it off, inspect SKILL.md, or manage its local installation. Select a group heading for bulk operations.
+## 模型可以管理什么
 
-- **Install** takes `owner/repo`, `owner/repo@skill`, a GitHub URL (`/tree/<ref>/<path>` included), any git URL, or a local directory. The repository is cloned shallowly to a temp directory, the skill directories are listed, and the chosen one is copied into the local store with a `.pi-preset-source.json` (source, path, commit). Nothing from the download is executed. When a source holds several skills and no `@name` is given, the menu asks which.
-- **Check updates** runs one `git ls-remote` per installed skill and compares with the recorded commit. Nothing is checked at startup.
-- The first time `/skills` opens and `~/.pi/agent/skills` or `~/.agents/skills` hold skills, it offers to move them into the store (copied in, originals go to `~/.pi/agent/pi-preset/skills-import-backup/<stamp>/`). Declining is remembered; the item stays in the menu.
+`skills` 工具支持 `list` 列表、`enable` 启用、`install` 安装和 `create` 校验并写入本地技能。工具启用默认选 `session`，不会降低已有范围；安装必须逐项获得用户确认。工具本身不能重载 Pi，变更后按需运行 `/reload`。
 
-Typed forms: `/skills list`, `/skills enable <name> [session|project|always]`, `/skills off <name>`, `/skills install <source>`.
+<details>
+<summary>加载机制与源码</summary>
 
-## The `skills` tool
+[入口](../extensions/skills-store.ts) 只通过 `resources_discover` 暴露启用项，`package.json` 中的 `pi.skills` 保持为空。目录与校验、范围、安装和导入分别由 [catalog.ts](../src/skills-store/catalog.ts)、[state.ts](../src/skills-store/state.ts)、[install.ts](../src/skills-store/install.ts) 和 [import.ts](../src/skills-store/import.ts) 负责。
 
-The model can manage the store with four actions:
+上游要求调用 Skill 工具时，按步骤读取同级技能的 `SKILL.md`。[关联资料加载器](../src/skills-store/use.ts) 为 `grill-me` 提供 `grilling`；为 `grill-with-docs`、`wayfinder`、`triage`、`improve-codebase-architecture` 同时提供 `grilling` 和 `domain-modeling`。这不会改变启用范围，本地替代品也不会被注入内置指令。
 
-| Action | Does |
-|---|---|
-| `list` | installed skills and levels |
-| `enable` | activate (session by default; never demotes); return instructions only for model-invocable skills |
-| `install` | fetches a source; **asks you to confirm** each skill before copying |
-| `create` | validates a SKILL.md (frontmatter, name rule, description length) and writes it into the local store |
-
-A tool cannot reload Pi. Run `/reload` to refresh the skill list and commands after activation.
-
-## Status bar
-
-A `⬢ n` segment appears while `n` skills are enabled for the session (`n*` when one waits for a reload). Project and always-on skills are steady state and are not shown.
-
-## Files
-
-| | |
-|---|---|
-| `extensions/skills-store.ts` | the command, the tool, `resources_discover`, the footer snapshot |
-| `src/skills-store/catalog.ts` | store layout, frontmatter and validation |
-| `src/skills-store/state.ts` | levels, the state and session files |
-| `src/skills-store/install.ts` | sources, clone, candidates, install records, update checks, create |
-| `src/skills-store/import.ts` | moving skills out of pi's directories |
-| `src/skills-store/use.ts` | Matt interview references and tool activation context |
-| `skills-store/` | the bundled skills |
+</details>

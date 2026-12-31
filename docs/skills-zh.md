@@ -1,33 +1,56 @@
-# 开发技能入门
+# 开发技能速查
 
-日常开发直接描述需求。要指定一种方法，用 `/skill:名称 需求`。`/skills` 可过滤本地列表，按会话、项目或全局启用技能。启用只改变可用范围，不等于立即发送请求。关闭后不会在每次启动时重新打开。
+[pi-preset](../README.md)　/　[管理技能库](skills-store.md) · [默认与按需启用](skills-store.md#默认有哪些技能) · [指令设计](agent-guidance.md)
 
-## 从需求到交付
+日常开发直接描述需求。要指定方法，用 `/skill:名称 需求`。找不到命令时先在 `/skills` 检查是否启用。
 
-| 场景 | 用法与影响 |
-|---|---|
-| 先讨论 | `/skill:grill-me 后台任务遇到交互提示怎么办？` 每轮集中提问并推荐答案，按编号回复或直接接受推荐。 |
-| 讨论并记下来 | `/skill:grill-with-docs 设计凭据存储策略` 同时维护术语表和架构决策，可能写入仓库。两个入口共用 `grilling`，后者还加载 `domain-modeling`。 |
-| 诊断和实现 | `diagnosing-bugs` 复现排错，`tdd` 用测试驱动实现，`codebase-design` 设计接口与模块边界。 |
-| 交付 | `git-conventions` 统一 Commit、分支、PR 标题、Issue 和发布规范。`pr` 提供 PR 正文的 Summary、Evidence、Merge Danger。只写草稿时明确说“只起草，不提交或发布”。 |
-| 交接 | `/skill:handoff 下一步验证升级兼容性` 将交接信息写入临时目录。`retro` 复盘并提出改进，可能修改项目规则。 |
+## 先选对讨论方式
 
-## 其他入口
+**只讨论方案**，每轮集中回答几个有关联的问题。可以按编号回复，也可以直接接受推荐。
 
-| 技能 | 适合的任务 |
-|---|---|
-| `ask-matt`、`wait-what`、`teach` | 选择 Matt 工作流、重讲上一条解释、结合项目学习。 |
-| `research`、`prototype`、`to-questionnaire` | 调研并写入文档、用原型验证想法、整理待答问卷。 |
-| `improve-codebase-architecture`、`code-review` | 生成架构报告、审查改动。可能生成文件或使用并行子代理。 |
-| `setup-matt-pocock-skills` | 设置工单位置、标签、文档结构和项目指令。先核对将修改哪些文件。 |
-| `to-spec`、`to-tickets`、`triage` | 发布规格、拆分工作项、处理 Issue 和 PR。可能写入本地或远端工单系统。 |
-| `implement`、`implement-spec` | 按任务开发或多工作树并行推进，可能涉及提交、分支、子代理与 PR。先说明允许的操作范围。 |
-| `wayfinder`、`wizard`、`writing-for-agents` | 管理跨会话决策、生成配置向导、编写技能或项目指令。执行脚本前先检查内容。 |
+```text
+/skill:grill-me 后台任务遇到交互提示时，应该暂停、回到前台还是直接失败？
+```
 
-需要工单时可按 `setup-matt-pocock-skills → grill-with-docs → to-spec → to-tickets → implement → code-review → pr` 逐步使用。个人项目可以先选本地 Markdown，不必先接入托管平台。工作流不会自动按顺序启动；工具支持、授权和项目配置缺一不可。
+**讨论并记录决策**，适合需要团队复用的设计。这个入口可能写入术语表和架构决策记录。
 
-## 来源与边界
+```text
+/skill:grill-with-docs 明确后台任务的暂停和恢复语义，先列出准备修改的文档。
+```
 
-收录 [mattpocock/skills @ 558baad](https://github.com/mattpocock/skills/tree/558baad362af1352fb24c7998d758ba15ed8d581/skills) 的 engineering 和 productivity 两组原文与配套文件，按技能名并列存放。未收录 misc 与 in-progress。代码适配在预设侧，不修改上游正文。`agent_bg` 的 `context: "fresh"` 不拼接父对话，但仍有本地工具权限，不是沙盒。
+两个入口都使用 `grilling`，后者还加载 `domain-modeling`。只想讨论时，选第一个。
 
-上游标注仅限用户调用的 16 项默认提供命令，不作为自动匹配项。其余未启用的技能可在菜单中开启。自动匹配依赖模型判断，不保证每次选中；有明确方法要求时请显式指定。详见[启用机制](skills-store.md)。
+## 按任务选择
+
+以下五项默认允许模型按需选择。是否触发由模型判断，有明确要求时请直说。
+
+| 任务 | 技能 | 例子 |
+| :--- | :--- | :--- |
+| 复现排错 | `diagnosing-bugs` | 先复现超时，再判断是任务退出还是日志没有刷新 |
+| 测试驱动 | `tdd` | 先写能复现问题的失败测试，再做最小修复 |
+| 模块设计 | `codebase-design` | 找出调用方需要了解过多内部细节的接口 |
+| Git 规范 | `git-conventions` | 起草提交标题和正文，不执行提交 |
+| PR 正文 | `pr` | 用 Summary、Evidence、Merge Danger 写草稿，标明未验证项 |
+
+### 仅由你主动调用
+
+| 场景 | 技能 | 注意事项 |
+| :--- | :--- | :--- |
+| 讨论 | `grill-me`、`grill-with-docs` | 是否要写文档，见上方示例 |
+| 学习 | `ask-matt`、`wait-what`、`teach` | 选择工作流、重新解释、结合项目学习 |
+| 建立约定 | `setup-matt-pocock-skills` | 设置工单位置、标签、文档结构和项目指令 |
+| 整理决策 | `to-questionnaire`、`wayfinder` | 整理待答问题、管理跨会话决策 |
+| 架构评估 | `improve-codebase-architecture` | 可能生成报告或启动子代理 |
+| 规格与工单 | `to-spec`、`to-tickets`、`triage` | 可能写入本地或远端工单系统 |
+| 实施 | `implement`、`implement-spec` | 先明确工作树、分支、提交和 PR 的授权范围 |
+| 交接复盘 | `handoff`、`retro` | 前者写入临时目录，后者可能修改项目规则 |
+
+### 按需启用
+
+`research` 做调研并记录结果，`prototype` 验证想法，`code-review` 审查改动，`wizard` 生成配置向导，`writing-for-agents` 编写技能或项目指令。另有上文提到的两个关联技能。
+
+需要完整工单流程时，可以从项目设置开始，依次讨论、写规格、拆工单、实现、审查并起草 PR。个人项目可以先选本地 Markdown。**这些步骤不会自动串联，启用技能也不代表授权提交、发布或操作远端。**
+
+## 来源
+
+预设自带 [Git 规范](../skills-store/pi-preset/git-conventions/SKILL.md)，另收录 [mattpocock/skills @ 558baad](https://github.com/mattpocock/skills/tree/558baad362af1352fb24c7998d758ba15ed8d581/skills) 的 engineering 和 productivity 两组共 27 项。保留上游正文与配套文件，加载适配放在预设侧。未收录 misc 与 in-progress。

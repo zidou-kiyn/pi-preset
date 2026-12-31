@@ -1,133 +1,99 @@
-# Termius: host policies, routes, and the /termius UI — design
+# Termius 主机策略与连接设计
 
-> Status: implemented following the design review on 2026-10-29. User-facing behavior is described in [mcp.md](mcp.md#ssh-the-termius-mcp-server).
-> Scope: per-host access levels and routes for the Termius MCP server, a reworked `/termius` menu, an activity log, a footer segment, and bilingual (en/zh) UI text for the whole preset.
+[pi-preset](../README.md)　/　[用户指南](mcp.md#首次连接-ssh) · [策略文件](#本地策略文件) · [模块索引](#模块索引) · [开发验证](development.md)
 
-## 1. Findings that shaped the design
+**状态：已实现。** 本文记录 2026-10-29 设计评审后的主要取舍，以及 1.0.0 的实现边界。具体命令和操作步骤见[浏览器与远程主机](mcp.md)。
 
-- **The proxy setting never overrides a jump host chain.** `/termius proxy` (system / URL / direct) applies only to hosts without a Termius host chain. A chained host always goes through its chain, and the first hop is always dialed directly, even when a proxy is set. "Direct" therefore does not mean "ignore the chain", and a network that needs the proxy to reach the jump host is not supported.
-- **"Allow everything on this host for this session" is keyed by the `name` string** the agent passed, so the same host called by id and by label counts as two hosts. The set lives in memory and is lost on `/reload`.
-- **The preset menu has no scrolling or filtering**; number keys cover items 1–9.
-- **The vault this was designed with**: about a dozen hosts, no groups, not a team account; most hosts sit behind one of a few jump hosts (chains of up to two hops). Per-host routes matter more than group rules.
-- **pi has no i18n.** Its own UI (`/settings`, `/model`, …) stays English. Vendored packages are upstream copies; translating them would conflict on every upstream pull.
-- **Footer**: `ctx.ui.setStatus` texts are drawn by `vibrant-footer` on an extra line, joined and truncated. `idle-keepwarm` instead publishes a snapshot that the footer draws as a compact icon segment in the stats line.
-- **Tags are synced** (`TagHost` is part of the bulk pull), so they can be displayed and filtered on.
+## 一次调用经过哪些检查
 
-## 2. Decisions
+```mermaid
+flowchart TD
+    A["Pi 收到远程工具调用"] --> B["解析主机云端 ID 和访问级别"]
+    B --> C{"按操作类型判定"}
+    C -->|拒绝| D["返回原因"]
+    C -->|需确认| E{"用户是否批准"}
+    E -->|否或无界面| D
+    E -->|是| F["服务端复核禁用状态与线路"]
+    C -->|允许| F
+    F --> G["逐跳核对主机密钥并认证"]
+    G --> H["执行命令或传输文件"]
+    H --> I["返回脱敏结果"]
+```
 
-### 2.1 Access levels
+图中省略了连接失败和取消分支。**允许一次操作与信任主机密钥是两次独立决定**：批准命令不能跳过密钥检查，信任密钥也不会提高访问级别。
 
-- One **access level** per host: `inherit` (follow global) / `off` (disabled) / `read-only` / `review` / `auto` / `trusted`. The global level uses the same names minus `off` (the global "off" is the existing "turn the MCP server off").
-- `dangerously` is renamed `trusted`; `/termius mode dangerously` keeps working as an alias. Behavior change: `trusted` now asks for catastrophic commands (2.3).
-- **read-only**: reads run without asking; writes are refused without a dialog, and the refusal tells the agent the host is read-only and to ask the user.
-- **off**: the host is left out of `hosts` (which reports "N more hosts hidden by the user"); `exec` / `files` / `host` naming it fail with `host_disabled` and a hint to enable it in `/termius`. A disabled host still works as a **jump host** for other hosts; the menu notes "jump host for N".
-- **Granularity**: per host only (no group or tag inheritance); the host list supports multi-select for batch edits.
-- **New hosts** (synced later) follow the global level and carry a "new" mark until the user sets their level (choosing "inherit" explicitly also clears it). On first run, every existing host is the baseline and is not marked.
-- **Storage**: this machine only, in the server's `config.json`, keyed by the Termius **cloud id** (survives renames; a different account's hosts never match).
+## 为什么这样划分
 
-### 2.2 Approval dialog
+| 需要解决的问题 | 决策 | 代价或限制 |
+| :--- | :--- | :--- |
+| 同一主机可用名称或 ID 调用，重命名后容易丢失策略 | 主机覆盖与临时授权统一按 Termius 云端 ID 索引 | 需要维护名称到 ID 的映射 |
+| 不同网络下跳板机可能需要代理 | 路线与代理地址分开配置，全局默认加单机覆盖 | 线路失败直接报错，不静默换路 |
+| 重载扩展会丢失内存授权 | 临时状态写入自定义会话条目，仅在重载时恢复 | 退出或切换会话后要重新授权 |
+| 组和标签继承会引入冲突 | 权限只按主机设置，列表支持筛选和多选 | 标签可用于筛选，不作为授权规则 |
+| Windows 上运行中的服务锁定可执行文件 | 按代码哈希并列创建虚拟环境，构建成功后切换 | 需要额外磁盘空间并延后清理 |
+| 上游更新容易与翻译冲突 | 自有界面中英双语，第三方正文不改 | 同一会话中可能出现不同语言 |
 
-- Items: Allow once / Allow this host for this session / Always trust this host (saves `trusted`) / Deny / Deny and disable this host (saves `off`) / Deny and tell the agent why (typed reason, sent as the block reason).
-- Header: host, address, the route this call takes, the effective level, and why it asks (e.g. "write: output redirection `>`", or a red "catastrophic").
-- Session allows are keyed by host **cloud id** (fixes the id-vs-label bug).
-- **Session scope**: survives `/reload`; cleared by `/new`, switching sessions, and restarting pi; not restored when `/resume` returns to the session later. Stored as a custom session entry, read back only on `session_start` with reason `reload`.
-- **Temporary level for this session**: set in the host detail page (any level), reverted when the session ends; this is how a read-only host is opened for a one-off change. Session allows are per host only (no per-program or all-hosts allow).
+## 本地策略文件
 
-### 2.3 Catastrophic commands
+`~/.pi/agent/termius-mcp/config.json` 由扩展原子写入，权限 `0600`，不会同步到 Termius Cloud。以下是字段示例，不是建议覆盖的完整配置。
 
-A fixed list asks at every level (red "catastrophic" in the dialog), including `trusted` and session-allowed hosts; on a read-only host it is refused. The list covers: `rm -r` on `/` or system directories, `mkfs*`, `dd of=/dev/…`, `wipefs`, partitioning tools that write, `reboot` / `shutdown` / `poweroff` / `halt` / `init 0|6`, flushing firewall rules (`iptables -F`, `nft flush ruleset`, `ufw reset|disable`), stopping / disabling / masking `sshd`, `userdel` / `deluser`, recursive `chmod` / `chown` on `/`, `kill -9 1`, fork bombs. `files rm` with `recursive` on `/` or a system directory counts too.
-
-### 2.4 Routes
-
-- Four route modes, the same set globally and per host (hosts add **inherit**):
-  1. `termius`: the host's Termius chain, first hop dialed directly; a host without a chain uses the proxy setting (with its bypass list);
-  2. `termius-proxy`: the chain with the **first hop through the proxy**; a host without a chain uses the proxy setting;
-  3. `direct`: no chain, no proxy;
-  4. `proxy`: no chain, through the proxy (the global proxy, or a URL set on this host).
-- The global mode plus per-host overrides is how the user switches environments: change the global mode once, override the exceptions.
-- **Deterministic**: a route that fails is an error; there is no fallback to another route. A route that needs a proxy when none is configured (no system variables, no URL) is an error, never a silent direct connection.
-- The **proxy** setting keeps meaning only "which proxy" (system variables or a URL); whether a host uses it is the route's job.
-
-### 2.5 The /termius menu
-
-- **Signed out** (installed): status "signed out · MCP on/off"; items: Sign in, Recent activity (only when the log is not empty), Enable or disable MCP server. **Not installed**: Install, on/off (as today).
-- **Signed in**: status lines (account · host count · last sync; MCP · global level · global route); items: Hosts (hint: count · new · session-allowed), Global access level, Global route, Proxy, Recent activity, Sign out, Disable MCP server.
-- **Hosts**: flat list sorted by label. Columns: label, address, effective route, level; marks for new, session-allowed, temporary level, and "jump host for N". Typing filters (label, address, tags), Space toggles selection, Enter opens the detail page (or the batch editor with a selection).
-- **Detail page**: address, port, user, tags, chain, effective route, level, ssh command; actions: level, route (+ host proxy URL), temporary level for this session, revoke the session allow, **test connection** (connects hop by hop, authenticates, runs nothing; shows each hop's result and time).
-- **Recent activity**: every remote call with time, host, route, command or file action, decision (auto / approved / denied / refused / catastrophic), exit code. No output. A "clear" action.
-- **Sign-out** keeps per-host settings and the activity log.
-
-### 2.6 Visibility
-
-- **Footer**: a compact icon segment in the stats line, like keepwarm. At rest it shows only when the global route is not `termius` or a temporary level / session allow exists (e.g. `direct +2`); while a call connects it shows the host label. Narrow terminals keep the icon and the number. Shown in pi's default footer through `setStatus` for users without vibrant-footer.
-- **Agent view**: `hosts` / `host` carry each host's effective level (including temporary levels and session allows) and route; tool descriptions say that read-only hosts refuse writes.
-
-### 2.7 Language (whole preset)
-
-- Bilingual UI (en / zh) for the preset's own extensions; vendored packages and pi itself are untouched.
-- Language: `PI_PRESET_LANG` (en | zh), else the choice saved from `/pi-preset` (auto / 中文 / English), else the system locale (`LC_ALL`, `LC_MESSAGES`, `LANG`, then `Intl`).
-- One **typed catalog per feature** (`const zh: typeof en`), parameterized messages as functions; a missing or mismatched entry fails type checking and a parity test. A small `src/i18n.ts` picks the language.
-- Text for the model (tool descriptions, block reasons, errors, injected notes) stays English.
-
-### 2.8 Defaults chosen during implementation
-
-- Enforcement: the server enforces `off` and routes, re-reading the policy file on every call (mtime-cached), so changes apply at once; the extension's gate checks again. The menu's host list and the connection test come from two new `login-json` actions that return no secrets.
-- Activity log: `activity.jsonl` in the server's install directory (already off limits to agent tools), mode 0600, newest 500 entries, vault secrets redacted from commands.
-- Typed subcommands: `/termius host <name> <level>`, `/termius route <mode>` besides the menu.
-- `extensions/termius.ts` is split by responsibility into `src/termius/`.
-
-## 3. Architecture
-
-### 3.1 config.json (version 2)
-
-```jsonc
+```json
 {
-  "mode": "auto",                 // global level: read-only | review | auto | trusted
-  "route": "termius",             // termius | termius-proxy | direct | proxy (absent = termius)
-  "proxy": "socks5://…",          // absent = system variables; "off" = none
-  "proxyBypass": ["…"],
-  "enabled": false,               // absent = on
-  "hosts": {                      // keyed by cloud id
-    "12345": { "label": "api-prod", "level": "read-only", "route": "direct", "proxy": "socks5://…" }
+  "mode": "auto",
+  "route": "termius",
+  "proxy": "off",
+  "enabled": true,
+  "hosts": {
+    "12345": {
+      "label": "example",
+      "level": "read-only",
+      "route": "direct"
+    }
   },
-  "knownHosts": ["12345", "…"]   // baseline for the "new" mark
+  "knownHosts": ["12345"]
 }
 ```
 
-`mode: "dangerously"` is read as `trusted` and rewritten on the next save. `label` is a display snapshot only.
+- `mode` 不支持全局 `off`，停用服务使用 `enabled: false`。旧值 `dangerously` 读取为 `trusted`，下次保存时规范化。
+- 缺省线路为 `termius`。不指定 `proxy` 时读取系统环境；`proxyBypass` 可覆盖代理绕过名单。单台可以另设 `proxy`。配置可能包含代理凭据，不应分享。
+- `label` 只用于显示。首次载入的云端 ID 构成 `knownHosts` 基线，后来同步的主机继承全局级别并标记为新增。显式选择继承也能清除标记。
+- **`knownHosts` 不是 SSH 信任库。** 主机公钥按地址和端口另存于 `~/.termius/known_hosts`。退出账号保留策略和活动日志。
 
-### 3.2 Server (vendor/termius-mcp)
+## 扩展与服务端的分工
 
-- `TERMIUS_MCP_POLICY` = path of `config.json`; `termius/policy.py` reads it (mtime cache): disabled cloud ids, global route, per-host route and proxy URL.
-- `hosts` drops disabled hosts and reports `hidden`; `host` / `exec` / `files` on a disabled host raise `host_disabled`.
-- Route resolution in `connect_host`: the four modes, first-hop proxy, per-host proxy URL, errors instead of fallbacks. Results carry `route`.
-- Host rows carry `cloud_id`, tags, and the resolved route.
-- `login-json` actions: `hosts` (menu rows: ids, label, address, port, user, tags, chain, route) and `test` (hop-by-hop connect and auth, per-hop timing).
+### 访问审批
 
-### 3.3 Extension modules (src/termius/)
+扩展按临时、单机、全局的顺序确定级别，按[审批矩阵](mcp.md#主机与访问级别)处理。会话放行只省略一般询问，不覆盖禁用、只读拒绝或高危确认。审批框串行显示，排队调用在轮到时重新判断。用户填写的拒绝理由会返回模型。
 
-| Module | Responsibility |
-|---|---|
-| `config.ts` | config v2 read / write / migration; route modes |
-| `levels.ts` | levels, effective level (temporary > host > global), decisions incl. read-only and catastrophic |
-| `approval.ts` | command classification (existing) + catastrophic rules |
-| `session-state.ts` | session allows and temporary levels; custom entry, restored on reload |
-| `host-index.ts` | cached host rows from `login-json hosts`; name → cloud id |
-| `gate.ts` | `tool_call` gate and the approval dialog; `tool_result` annotation of `hosts` / `host` |
-| `activity.ts` | activity log |
-| `footer-state.ts` | footer snapshot |
-| `hosts-menu.ts`, `host-list.ts`, `activity-view.ts` | the host list (filter, multi-select, scrolling), detail page, batch editor, activity view; the main menu stays in `extensions/termius.ts` |
-| `format.ts` | shared display helpers (relative times, route summaries) |
-| `messages.ts` | en / zh catalog |
+高危检测覆盖系统路径递归删除、格式化和分区写入、重启、关闭防火墙、停用 SSH 等，也检查部分包装命令、子命令和递归文件删除。固定规则无法证明任意命令安全。真正的权限边界仍是本地和远程的操作系统账号。
 
-## 4. Implementation order (done)
+`hosts` 和 `host` 返回 `access`、`access_source`、`session_allowed`。服务端通过 `TERMIUS_MCP_POLICY` 读取策略，每次调用检查禁用主机和线路。文件未变化时复用缓存。未指定路径或找不到文件时使用默认策略；已定位的文件读取或解析失败时拒绝操作。禁用目标会被隐藏并拒绝直接访问，但仍可作为跳板。
 
-1. i18n core (`src/i18n.ts`, language setting, parity test).
-2. Server: policy file, route modes, disabled hosts, `login-json hosts` / `test`, Python tests.
-3. Extension core: config v2, levels, session state, host index, catastrophic rules.
-4. Gate and approval dialog; `tool_result` annotation.
-5. Menus: state-dependent main menu, host list, detail page, batch edit, global level / route, subcommands.
-6. Activity log and its view.
-7. Footer snapshot and segment.
-8. Bilingual UI for the other preset extensions; language item in `/pi-preset`.
-9. Docs (`docs/mcp.md`, `docs/extensions.md`), full test run.
+### 登录与主机密钥
+
+`login-json` 通过标准输入接收登录信息，另提供 `hosts` 和 `test` 给菜单读取主机信息及逐跳测试。新登录优先系统钥匙串。既有后端不可用时不能静默降级到文件。
+
+指纹变化的决定只能由本地界面给出。扩展与 SSH 进程通过本会话的 IPv4 回环端口认证请求和回复，随机挑战把答复绑定到一次握手。等待确认计入调用超时；拒绝、超时或关闭界面均不继续认证。
+
+### 进程、日志与文件
+
+- 服务安装在 `venv-<hash>`，由 uv 或 Python 3.9+ 创建，`installed.json` 指向当前环境。更新保留当前及最近的上一版，仍在使用的旧目录暂不清理。
+- 每个请求独立执行，长调用每 15 秒报告进度，避免 Pi 的请求超时提前中断。结束会话时关闭服务进程组；中断本地连接不保证远程进程退出。
+- `activity.jsonl` 权限为 `0600`，保留最近 500 条动作及结果状态，不保存命令输出。保险库秘密在记录前脱敏。状态栏通过快照显示线路、临时权限计数和当前主机。
+- 扩展限制直接访问本地保险库、钥匙串和服务目录。服务端解析符号链接后也拒绝向受保护路径下载文件或从中上传。服务端脱敏标记不能用于写回凭据。
+
+## 模块索引
+
+入口在 [extensions/termius.ts](../extensions/termius.ts)，策略和界面模块位于 [src/termius/](../src/termius)，Python 服务基于 [MiaM1ku/termius-mcp](https://github.com/MiaM1ku/termius-mcp) 维护。
+
+| 职责 | 文件 |
+| :--- | :--- |
+| 安装、配置与代理 | `install.ts` · `config.ts` · `proxy.ts` |
+| 主机身份与会话状态 | `host-index.ts` · `host-keys.ts` · `session-state.ts` |
+| 分类、审批与本地防护 | `approval.ts` · `levels.ts` · `gate.ts` · `guard.ts` |
+| 主机选择与批量编辑 | `hosts-menu.ts` · `host-list.ts` |
+| 活动与状态栏 | `activity.ts` · `activity-view.ts` · `footer-state.ts` |
+| 语言与格式 | `messages.ts` · `format.ts` · [i18n.ts](../src/i18n.ts) |
+| 服务端策略与路由 | [policy.py](../vendor/termius-mcp/termius/policy.py) · [ssh_exec.py](../vendor/termius-mcp/termius/core/ssh_exec.py) |
+
+界面语言按环境变量、菜单、系统区域设置选择。中英文消息表使用一致的类型并做对齐测试。提供给模型的工具说明和错误提示保持英文。
