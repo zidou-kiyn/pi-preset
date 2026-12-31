@@ -1,4 +1,4 @@
-// pi-preset local changes: foreground timeout and the ref'd foreground child.
+// pi-preset: child context, foreground process lifetime, live feedback and job log privacy.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
@@ -6,19 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { foregroundTimeoutMs, timeoutParameterDescription } from "../timeout-policy.ts";
 
 import { buildAgentPrompt } from "../tools/agent-bg.ts";
 
 it("fresh agents receive only the task without reading the session", () => {
     assert.equal(buildAgentPrompt("task", "fresh", () => assert.fail("read session")), "task");
     assert.match(buildAgentPrompt("task", undefined, () => []), /## Original task\ntask/);
-});
-
-it("uses the upstream 120s default without capping explicit timeouts", () => {
-    assert.equal(foregroundTimeoutMs(), 120_000);
-    assert.equal(foregroundTimeoutMs(180), 180_000);
-    assert.equal(timeoutParameterDescription(), "Timeout in seconds (default: 120)");
 });
 
 describe("keepAlive spawn (pi-preset)", () => {
@@ -77,7 +70,7 @@ describe("foreground bash live progress (pi-preset)", () => {
         assert.equal(updates[0].text, "", "first update is the empty partial that starts the clock");
         assert.ok(updates[0].at < 100, `first update after ${updates[0].at}ms`);
         const firstOutput = updates.find((u) => u.text.includes("first"));
-        assert.ok(firstOutput && firstOutput.at < 1000, `output streamed after ${firstOutput?.at}ms`);
+        assert.ok(firstOutput && firstOutput.at >= 950 && firstOutput.at < 2000, `output streamed after ${firstOutput?.at}ms`);
     });
 });
 

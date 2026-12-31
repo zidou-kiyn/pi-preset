@@ -20,9 +20,9 @@ import {
 import { appendFileSync, unlinkSync } from "node:fs";
 import type { BackgroundRegistry } from "../state.ts";
 import {
+    DEFAULT_TIMEOUT_MS,
     OUTPUT_PREVIEW_CHARS,
     QUICK_COMPLETION_MS,
-    FOREGROUND_POLL_MS,
     type ForegroundSlot,
     type UiContext,
 } from "../types.ts";
@@ -48,7 +48,6 @@ import {
     startBackgroundJob,
 } from "../lifecycle.ts";
 import { textBlock } from "../format.ts";
-import { foregroundTimeoutMs } from "../timeout-policy.ts";
 import { bashParamSchema } from "./bash-params.ts";
 import { checkInAfterMs } from "../check-in.ts";
 
@@ -118,7 +117,7 @@ export function registerBashTool(
             return runForeground({
                 toolCallId,
                 command: p.command,
-                timeoutMs: foregroundTimeoutMs(p.timeout),
+                timeoutMs: p.timeout ? p.timeout * 1000 : DEFAULT_TIMEOUT_MS,
                 signal,
                 onUpdate,
                 ctx: bashCtx,
@@ -270,7 +269,7 @@ async function runForeground(args: {
     // "Elapsed" clock and output preview on the first partial result, so a
     // quiet command otherwise showed nothing until it finished.
     onUpdate?.({ content: [], details: undefined });
-    progressPoller = streamLog(logPath, onUpdate, FOREGROUND_POLL_MS);
+    progressPoller = streamLog(logPath, onUpdate);
 
     try {
         // Quick completion window (2s).

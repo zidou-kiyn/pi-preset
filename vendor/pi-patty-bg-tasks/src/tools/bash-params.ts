@@ -3,13 +3,12 @@
  */
 
 import { Type } from "typebox";
-import { timeoutParameterDescription } from "../timeout-policy.ts";
 import { expectedSecondsDescription } from "../check-in.ts";
 
 export const bashParamSchema = Type.Object({
     command: Type.String({ description: "Shell command to run" }),
     timeout: Type.Optional(
-        Type.Number({ description: timeoutParameterDescription() })
+        Type.Number({ description: "Timeout in seconds (default: 120)" })
     ),
     run_in_background: Type.Optional(
         Type.Boolean({

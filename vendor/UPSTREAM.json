@@ -21,8 +21,8 @@
 			"localChanges": [
 				"Vendored from the unreleased v2.0.0 on main (npm still ships 1.1.6).",
 				"spawn.ts/bash.ts: a foreground command keeps its child ref'd, so headless `pi -p` no longer exits on the first bash call; it is unref'd once it moves to the background.",
-				"src/__tests__/preset-local.test.ts (new): tests for both changes, including a headless keepAlive repro.",
-				"tools/bash.ts, output.ts, types.ts: a foreground command reports an empty partial result at once and streams its log from the start every 250ms (upstream: nothing for 2s, then 1s polls), so pi's bash renderer shows the live Elapsed clock and output for quiet commands too.",
+				"src/__tests__/preset-local.test.ts (new): covers child context, headless keepAlive, live progress and private job logs.",
+				"tools/bash.ts: report an empty partial result immediately to start pi's Elapsed clock and start the upstream 1s log poller without waiting for the 2s quick-completion window.",
 				"registry.ts, spawn.ts, monitor-ws.ts: job logs go to a per-user <tmpdir>/pi-bg-<uid> directory (0700, owner and symlink checked) with 0600 files; upstream used a shared world-readable /tmp/pi-bg that any local user could read or pre-create.",
 				"shell.ts (new), spawn.ts, monitor-source.ts, tools/{bash,bash-bg,monitor}.ts: `command` spawns run in the shell from pi's exported getShellConfig with the session's shellPath (pi.getSettings(): project .pi/settings.json over the global file), writing the command to stdin for commandTransport \"stdin\" shells; upstream ran `bash -c` through a PATH lookup, which ignored shellPath and on Windows with WSL picked C:\\Windows\\System32\\bash.exe ahead of Git Bash, which exits 1 with an empty log when detached with file output, so every bash / bash_bg / monitor call returned \"(no output yet)\". `file` spawns (agent_bg) are unchanged.",
 				"spawn.ts: killProcessTree kills the whole tree on Windows with System32 taskkill /F /T (process.kill(-pid) has no process groups there and only the shell died); POSIX is unchanged. Children get windowsHide.",
@@ -31,8 +31,7 @@
 				"tools/{agent-bg,bash-params,jobs,monitor}.ts: `Type` comes from `typebox` instead of `@earendil-works/pi-ai`, which stopped re-exporting it in 1.5.0 (1.4.0 still did). On any pi 1.5 or newer the old import made these four modules fail to load, taking the whole tools set with them, so no bash / monitor / agent_bg registered. The schema builder is typebox's own either way, and pi ships typebox at runtime; jobs.ts keeps `StringEnum` from pi-ai, which is still exported.",
 				"check-in.ts (new), types.ts, lifecycle.ts, tools/{bash,bash-params,agent-bg,jobs}.ts: bash and agent_bg take expected_seconds; a background job still running past it (then 2x, 4x, at least 30s apart; default PI_PRESET_BG_CHECK=300, off disables) sends the agent a statusless <task-notification> check-in with elapsed time, last output change, and log tail (steer + triggerTurn). A jobs attach following the job returns with the check-in instead and leaves the completion notification armed. Upstream only warned for y/n-style prompt tails, so a job that never exits left the agent waiting and an attach held the turn until Esc. src/__tests__/check-in.test.ts (new).",
 				"tools/jobs.ts: attach holds the event loop while it waits (a ref'd no-op interval); every job and timer is unref'd, so headless pi -p exited mid-attach and orphaned the job.",
-				"agent-bg.ts: context=fresh sends only the task instead of copying parent-session excerpts. Keep this option until upstream can request fresh contexts for independent reviews.",
-				"timeout-policy.ts: use upstream 120-second default without a cap. Tests cover the policy and child context."
+				"agent-bg.ts: context=fresh sends only the task instead of copying parent-session excerpts. Keep this option until upstream can request fresh contexts for independent reviews."
 			]
 		},
 		"pi-workspace-history": {
