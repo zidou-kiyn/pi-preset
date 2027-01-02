@@ -1,0 +1,34 @@
+name: 依赖 PR 验证
+on:
+  pull_request:
+    paths:
+      - package.json
+      - package-lock.json
+      - .github/workflows/**
+      - .github/dependabot.yml
+permissions:
+  contents: read
+concurrency:
+  group: dependency-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    # 上游候选已在发布前验证。来自 fork 的同名分支或人工推送仍需检查。
+    if: >-
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      github.head_ref != 'automation/upstream' ||
+      github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run verify
+      - run: node bench/footprint.mjs
