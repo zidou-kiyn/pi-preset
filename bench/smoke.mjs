@@ -76,7 +76,8 @@ try {
   } } }));
   await pi("install", target);
   for (const command of ["普通问题", "/skill:grill-me 方案", "/skill:grill-with-docs 方案"]) {
-    const { stdout } = await pi("--mode", "json", "--no-session", "--model", "smoke/fixture", "-p", command);
+    const { stdout, stderr } = await pi("--mode", "json", "--no-session", "--model", "smoke/fixture", "-p", command);
+    assert.doesNotMatch(stderr, /Host-provided extension packages must be declared in peerDependencies/);
     assert.match(stdout, /"stopReason":"stop"/);
   }
   assert.equal(calls.length, 5);
