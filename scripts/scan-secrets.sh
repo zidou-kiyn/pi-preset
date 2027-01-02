@@ -24,7 +24,7 @@ pattern_files=(
 	"$self_rel"
 	"$scanner_rel"
 	"vendor/betterleaks-rules/config/betterleaks.toml"
-	"test/secret-redact.test.ts"
+	"test/security/secret-redact.test.ts"
 )
 status=0
 
@@ -54,7 +54,8 @@ echo "== history =="
 if ! git rev-parse --verify -q HEAD >/dev/null; then
 	echo "no commits yet, skipping"
 else
-	excludes=()
+	# The fixture had this name before the test directories were split.
+	excludes=(":(exclude)test/secret-redact.test.ts")
 	for p in "${pattern_files[@]}"; do excludes+=(":(exclude)$p"); done
 	if git log -p --all -- . "${excludes[@]}" | node "$scanner_rel" --stream git-history; then
 		echo "clean"

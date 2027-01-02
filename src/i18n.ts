@@ -16,25 +16,21 @@
  *   export const messages = localized(catalogs);
  *
  * and calls `const m = messages()` where it builds UI. `typeof en` makes an
- * editor flag a missing or extra entry; test/i18n.test.ts checks every
+ * editor flag a missing or extra entry; test/ui/i18n.test.ts checks every
  * catalog the same way, because the test run does not type-check.
  *
  * Only text the user reads goes through catalogs. Text for the model (tool
  * descriptions, block reasons, errors it reads, injected notes) stays English.
  */
 
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { getAgentDir } from "./paths.ts";
+import { statSync } from "node:fs";
+import { presetSettingsPath, readPreferences, savePreference } from "./preset-settings.ts";
+
+export { presetSettingsPath };
 
 export type Lang = "en" | "zh";
 export type LanguageChoice = "auto" | Lang;
 export const LANGUAGE_CHOICES: readonly LanguageChoice[] = ["auto", "en", "zh"];
-
-/** The preset's own settings (not pi's settings.json, which pi rewrites from its own snapshot). */
-export function presetSettingsPath(): string {
-	return join(getAgentDir(), "pi-preset", "settings.json");
-}
 
 /** "zh", "zh_CN.UTF-8", "zh-Hans" → zh; anything else that names a language → en. */
 export function langOf(value: string | undefined): Lang | undefined {
@@ -68,31 +64,15 @@ export function readLanguageChoice(): LanguageChoice {
 		return "auto";
 	}
 	if (cached?.path === path && cached.mtimeMs === mtimeMs) return cached.choice;
-	let choice: LanguageChoice = "auto";
-	try {
-		const value = JSON.parse(readFileSync(path, "utf8"))?.language;
-		if ((LANGUAGE_CHOICES as readonly unknown[]).includes(value)) choice = value;
-	} catch {
-		// unreadable: auto
-	}
+	const value = readPreferences(path).language;
+	const choice = value === "en" || value === "zh" ? value : "auto";
 	cached = { path, mtimeMs, choice };
 	return choice;
 }
 
 /** Save the /pi-preset choice, keeping any other keys in the file. */
 export function writeLanguageChoice(choice: LanguageChoice): void {
-	const path = presetSettingsPath();
-	let data: Record<string, unknown> = {};
-	try {
-		const parsed = JSON.parse(readFileSync(path, "utf8"));
-		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed;
-	} catch {
-		// missing or unreadable: start over
-	}
-	if (choice === "auto") delete data.language;
-	else data.language = choice;
-	mkdirSync(dirname(path), { recursive: true });
-	writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
+	savePreference("language", choice === "auto" ? undefined : choice);
 	cached = undefined;
 }
 

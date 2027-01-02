@@ -23,7 +23,7 @@ export const KEEPWARM_ENV = "PI_PRESET_KEEPWARM";
 export const MAX_IDLE_ENV = "PI_PRESET_KEEPWARM_MAX_IDLE";
 export const MAX_WARMS_ENV = "PI_PRESET_KEEPWARM_MAX_WARMS";
 /** Refreshes per idle stretch unless PI_PRESET_KEEPWARM_MAX_WARMS says otherwise. */
-export const DEFAULT_MAX_WARMS = 7;
+export const DEFAULT_MAX_WARMS = 3;
 /** Testing only: refresh this many seconds after each cache touch instead of at 90% of the TTL. */
 export const EVERY_ENV = "PI_PRESET_KEEPWARM_EVERY_SEC";
 

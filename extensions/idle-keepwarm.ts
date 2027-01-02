@@ -29,7 +29,7 @@
  *   PI_PRESET_KEEPWARM_MAX_IDLE=3h       stop after this long without a real
  *                                        request (default: no limit)
  *   PI_PRESET_KEEPWARM_MAX_WARMS=5       stop after this many refreshes without
- *                                        a real request (default: 7, off = no
+ *                                        a real request (default: 3, off = no
  *                                        limit)
  *
  * Runtime: pi-preset/extensions/idle-keepwarm.ts
@@ -56,6 +56,7 @@ import {
 	warmPayload,
 } from "../src/idle-keepwarm.ts";
 import { messages } from "../src/idle-keepwarm-messages.ts";
+import { sessionActive } from "../src/session-active.ts";
 
 const STATUS_KEY = "keepwarm";
 const ENTRY_TYPE = "pi-preset-keepwarm";
@@ -134,7 +135,10 @@ export default function idleKeepwarm(pi: ExtensionAPI): void {
 		publishSnapshot(state);
 		setStatus(statusText(state));
 		if (state?.expiresAt !== undefined && !ticker) {
-			ticker = setInterval(() => render(), TICK_MS);
+			ticker = setInterval(() => {
+				if (ctxRef && !sessionActive(ctxRef)) return dispose();
+				render();
+			}, TICK_MS);
 			ticker.unref?.();
 		} else if (state?.expiresAt === undefined && ticker) {
 			clearInterval(ticker);
@@ -157,6 +161,17 @@ export default function idleKeepwarm(pi: ExtensionAPI): void {
 		inflight?.abort();
 		inflight = undefined;
 	};
+
+	function dispose(): void {
+		clearTimer();
+		abortInflight();
+		ctxRef = undefined;
+		captured = undefined;
+		note = undefined;
+		if (ticker) clearInterval(ticker);
+		ticker = undefined;
+		publishSnapshot(undefined);
+	}
 
 	/** Forget the captured request; the next real request re-arms warming. */
 	const pause = (why?: string, ctx = ctxRef): void => {
@@ -183,6 +198,7 @@ export default function idleKeepwarm(pi: ExtensionAPI): void {
 		timer = undefined;
 		const last = captured;
 		const ctx = ctxRef;
+		if (ctx && !sessionActive(ctx)) return dispose();
 		if (!last || !ctx || running || !ctx.isIdle()) return render();
 
 		if (Date.now() - lastRealRequest >= config.maxIdleMs) return pause(messages().idleLimit);
@@ -215,6 +231,7 @@ export default function idleKeepwarm(pi: ExtensionAPI): void {
 				.result();
 			// Superseded by a real request or a pause while in flight.
 			if (controller.signal.aborted || inflight !== controller || captured !== last) return;
+			if (!sessionActive(ctx)) return dispose();
 			inflight = undefined;
 			if (message.stopReason === "error" || message.stopReason === "aborted") {
 				return pause(messages().refreshFailed(message.errorMessage ?? message.stopReason));
@@ -230,6 +247,7 @@ export default function idleKeepwarm(pi: ExtensionAPI): void {
 			schedule();
 		} catch (error) {
 			if (controller.signal.aborted || inflight !== controller) return;
+			if (!sessionActive(ctx)) return dispose();
 			inflight = undefined;
 			pause(messages().refreshFailed((error as Error)?.message ?? String(error)));
 		}
@@ -247,15 +265,7 @@ export default function idleKeepwarm(pi: ExtensionAPI): void {
 		render();
 	});
 
-	pi.on("session_shutdown", async () => {
-		clearTimer();
-		abortInflight();
-		captured = undefined;
-		note = undefined;
-		if (ticker) clearInterval(ticker);
-		ticker = undefined;
-		publishSnapshot(undefined);
-	});
+	pi.on("session_shutdown", dispose);
 
 	pi.on("before_provider_request", (event, ctx) => {
 		const payload = event.payload as Record<string, unknown> | undefined;

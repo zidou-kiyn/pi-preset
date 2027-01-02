@@ -8,10 +8,11 @@
  */
 
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, renameSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { currentLang } from "./i18n.ts";
 import { dirname } from "node:path";
+import { copyPrivateBackup } from "./backup.ts";
+import { currentLang } from "./i18n.ts";
 import { deepMerge, type JsonObject, type JsonValue, readJsonObject, writeJsonObjectAtomic } from "./json-merge.ts";
 import { packageEntrySource, packageIdentity, type Step, type SyncPlan } from "./plan.ts";
 import { sanitizeTerminalText } from "./terminal-text.ts";
@@ -243,7 +244,7 @@ export async function apply(syncPlan: SyncPlan, options: ApplyOptions = {}): Pro
 			// Keep the original bytes separate from subsequent rolling .preset-bak files.
 			if (step.kind === "settings.packages.remove" && !settingsBackup && existsSync(step.settingsPath)) {
 				const path = `${step.settingsPath}.preset-bak-${randomUUID()}`;
-				writeFileSync(path, readFileSync(step.settingsPath), { flag: "wx", mode: 0o600, flush: true });
+				copyPrivateBackup(step.settingsPath, path);
 				settingsBackup = path;
 			}
 			results.push({ ...identity, ok: true, message: await runStep(step, options) });

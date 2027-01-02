@@ -12,26 +12,16 @@
  */
 
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { type Component, type KeybindingsManager, type TUI, truncateToWidth } from "@earendil-works/pi-tui";
+import { type Component, type KeybindingsManager, type TUI } from "@earendil-works/pi-tui";
 import type { OptionalPackage } from "./manifest.ts";
 import type { UnlistedPackage } from "./plan.ts";
-import { wrapPlain } from "./preset-menu.ts";
+import { fit, wrapText } from "./preset-text.ts";
 import { messages } from "./preset-messages.ts";
 import { sanitizeTerminalText } from "./terminal-text.ts";
 
 interface ChecklistTheme {
 	fg(color: string, text: string): string;
 	bold(text: string): string;
-}
-
-function fit(text: string, width: number): string {
-	if (width <= 0) return "";
-	return truncateToWidth(text, width, "");
-}
-
-/** Word wrap by display width (Chinese text included) so descriptions stay readable at narrow widths. */
-function wrapText(text: string, width: number): string[] {
-	return wrapPlain(text.replace(/\n+/g, " "), width).filter((line) => line !== "");
 }
 
 export interface PackageSelection {
@@ -178,7 +168,7 @@ export class PackageChecklistComponent implements Component {
 		const active = this.rows[this.cursor];
 		if (active) {
 			lines.push(fit("", width));
-			for (const line of wrapText(active.description, Math.max(1, width - 2))) {
+			for (const line of wrapText(active.description.replace(/\n+/g, " "), Math.max(1, width - 2))) {
 				lines.push(fit(this.theme.fg("dim", `  ${line}`), width));
 			}
 		}

@@ -4,8 +4,8 @@
  * Lines are grouped by meaning:
  *   1. where and who   path · branch · session          provider · model · thinking
  *   2. how much        context meter · ↑in ↓out · cache hit · ttl/warm · ssh ·
- *                      skills · cost · elapsed (overflows to one more line)
- *   3. what is loaded  extensions · MCP · open todos (hidden when empty)
+ *                      cost · elapsed (overflows to one more line)
+ *   3. what is loaded  extensions · MCP (hidden when empty)
  * Narrow bars drop the provider first, then shorten the path.
  *
  * Design: a polychromatic constellation, with the hues spent on the segments
@@ -24,7 +24,7 @@
  * - nicobailon/pi-powerline-...  responsive width tiers
  *
  * Local addition (merged from the previous pi-native-footer): an optional aux
- * line carrying loaded-package count and todo progress, using the same nf-md-*
+ * line carrying loaded-package count, using the same nf-md-*
  * glyph family and semantic-token discipline as the rest of the bar. The line
  * stays hidden when there is nothing to report, preserving the "quiet when
  * empty" philosophy.
@@ -41,9 +41,6 @@
  * while snapshots are healthy, an error-toned `snapshot failed` on the aux
  * line when they break.
  *
- * Todos: the current task and done/total while any task is open; a finished
- * list leaves the bar.
- *
  * Icons only by default; PI_PRESET_FOOTER_LABELS=1 restores the word labels
  * (in/out/cache/ttl/warm/pkg/mcp) whenever they fit in two lines.
  *
@@ -59,11 +56,6 @@
  *                        global route (e.g. `direct`) and `+n` hosts with a
  *                        session allow or temporary level; the host label
  *                        while a call runs (extensions/termius.ts)
- *   skills               the skill store, only while skills are enabled for
- *                        this session: their count, `*` when one was enabled
- *                        through the tool and waits for a /reload
- *                        (extensions/skills-store.ts)
- *
  * Runtime: pi-preset/extensions/vibrant-footer.ts
  * Toggle:  /vibrant-footer
  */
@@ -73,7 +65,6 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { formatClock, formatRemaining, type KeepwarmSnapshot, readSnapshot } from "../src/idle-keepwarm.ts";
-import { readSkillsFooter, skillsFooterText } from "../src/skills-store/footer-state.ts";
 import { footerIsEmpty, footerText, readFooter as readTermiusFooter, TERMIUS_STATUS_KEY } from "../src/termius/footer-state.ts";
 import { messages as termiusMessages } from "../src/termius/messages.ts";
 import { messages } from "../src/footer-messages.ts";
@@ -97,7 +88,6 @@ type IconSet = {
     cacheTtl: string;
     cacheWarm: string;
     ssh: string;
-    skills: string;
     cost: string;
     context: string;
     time: string;
@@ -105,8 +95,6 @@ type IconSet = {
     thinking: string;
     pkg: string;
     mcp: string;
-    todo: string;
-    todoActive: string;
     history: string;
 };
 
@@ -126,7 +114,6 @@ const NERD_ICONS: IconSet = {
     cacheTtl: "\u{f0150}", // nf-md-clock_outline
     cacheWarm: "\u{f0238}", // nf-md-fire
     ssh: "\u{f048d}", // nf-md-server_network
-    skills: "\u{f0a66}", // nf-md-puzzle_outline
     cost: "\u{f01c8}", // nf-md-diamond_stone
     context: "\u{f029a}", // nf-md-gauge
     time: "\u{f051f}", // nf-md-timer_sand
@@ -134,8 +121,6 @@ const NERD_ICONS: IconSet = {
     thinking: "\u{f09d1}", // nf-md-brain
     pkg: "\u{f03d7}", // nf-md-package_variant_closed
     mcp: "\u{f06a5}", // nf-md-power_plug
-    todo: "\u{f0756}", // nf-md-format_list_checks
-    todoActive: "\u{f0995}", // nf-md-progress_check
     history: "\u{f02da}", // nf-md-history
 };
 
@@ -149,7 +134,6 @@ const UNICODE_ICONS: IconSet = {
     cacheTtl: "⧗",
     cacheWarm: "♨",
     ssh: "⇄",
-    skills: "⬢",
     cost: "◈",
     context: "▣",
     time: "◷",
@@ -157,8 +141,6 @@ const UNICODE_ICONS: IconSet = {
     thinking: "◆",
     pkg: "⬡",
     mcp: "⧉",
-    todo: "☑",
-    todoActive: "▸",
     history: "⟲",
 };
 
@@ -190,12 +172,6 @@ type UsageTotals = {
     cacheWrite: number;
     cost: number;
     cacheHitRate: number | undefined;
-};
-
-type TodoTask = {
-    status?: string;
-    subject?: string;
-    activeForm?: string;
 };
 
 const DOT = "·";
@@ -426,25 +402,6 @@ function mcpSummary(pi: ExtensionAPI): McpSummary {
         codemode: active.includes("codemode"),
         toolSearch: active.includes("tool_search"),
     };
-}
-
-/** Latest todo snapshot on the active branch (rpiv-todo writes details.tasks). */
-function latestTodos(ctx: ExtensionContext): TodoTask[] {
-    let tasks: TodoTask[] = [];
-    try {
-        for (const raw of ctx.sessionManager.getBranch()) {
-            const entry = raw as {
-                type?: string;
-                message?: { role?: string; toolName?: string; details?: { tasks?: unknown } };
-            };
-            const message = entry.message;
-            if (entry.type !== "message" || message?.role !== "toolResult" || message.toolName !== "todo") continue;
-            if (Array.isArray(message.details?.tasks)) tasks = message.details.tasks as TodoTask[];
-        }
-    } catch {
-        return [];
-    }
-    return tasks.filter((task) => task.status !== "deleted");
 }
 
 /** Status key pi-workspace-history publishes through ctx.ui.setStatus(). */
@@ -697,9 +654,6 @@ function renderStatsLines(
         const termius = termiusSegment(t, icons, width < 72);
         if (termius) segments.push(termius);
 
-        // Skill store: session-enabled skills only (footer-state.ts).
-        const skillsText = skillsFooterText(readSkillsFooter());
-        if (skillsText) segments.push(seg(t, icons.skills, "accent", skillsText, "dim"));
 
         // Cost, when the provider reports one (proxies and most OAuth
         // subscriptions send cost.total = 0; the traffic segment covers volume).
@@ -726,17 +680,8 @@ function renderStatsLines(
     return labeled?.fits ? labeled.lines : layoutSegments(buildSegments(false), sep, width, width).lines;
 }
 
-/** Done/total and the current task, while any task is open; a finished list leaves the bar. */
-export function todoSummary(tasks: readonly TodoTask[]): { done: number; total: number; current?: string } | null {
-    const done = tasks.filter((task) => task.status === "completed").length;
-    if (tasks.length === 0 || done === tasks.length) return null;
-    const current = tasks.find((task) => task.status === "in_progress");
-    const label = current ? sanitizeStatusText(current.activeForm || current.subject || messages().working) : "";
-    return { done, total: tasks.length, ...(label ? { current: label } : {}) };
-}
-
 /**
- * Aux line: snapshot failures, loaded extensions, MCP servers, and open todos.
+ * Aux line: snapshot failures, loaded extensions, MCP servers.
  * Returns null when there is nothing to say, so a plain session keeps the bar
  * at two lines.
  */
@@ -767,12 +712,6 @@ function renderAuxLine(
         const label = showWordLabels() ? "mcp " : "";
         const tags = join([mcp.codemode ? "cm" : null, mcp.toolSearch ? "ts" : null], " ");
         parts.push(t.fg(tone, `${icons.mcp} ${label}${mcp.servers}`) + (tags ? t.fg("dim", ` ${tags}`) : ""));
-    }
-
-    const todos = todoSummary(latestTodos(ctx));
-    if (todos) {
-        parts.push(seg(t, icons.todo, "mdHeading", `${todos.done}/${todos.total}`, "mdHeading"));
-        if (todos.current) parts.push(seg(t, icons.todoActive, "mdHeading", todos.current, "text"));
     }
 
     if (parts.length === 0) return null;
@@ -857,7 +796,7 @@ export default function (pi: ExtensionAPI) {
         if (enabled) applyFooter(ctx);
     });
 
-    // Keep usage/todo/MCP numbers live without a fast polling timer.
+    // Keep usage/MCP numbers live without a fast polling timer.
     // Registered one-by-one: pi.on() is an overload set, so a union event name
     // from a loop variable fails to resolve.
     pi.on("turn_end", async () => {

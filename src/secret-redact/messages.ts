@@ -26,8 +26,8 @@ const en = {
 	on: "on",
 	off: "off",
 	close: "close",
-	savedEnabled: (on: boolean) => (on ? "Redaction is on" : "Redaction is off"),
-	savedNamed: (on: boolean) => (on ? "Values named like secrets are replaced too" : "Only recognised secrets and known values are replaced"),
+	savedEnabled: (on: boolean): string => (on ? "Redaction is on" : "Redaction is off"),
+	savedNamed: (on: boolean): string => (on ? "Values named like secrets are replaced too" : "Only recognised secrets and known values are replaced"),
 };
 
 type Messages = typeof en;

@@ -13,11 +13,27 @@ npm test
 
 | 涉及的改动 | 命令 | 验证范围 |
 | :--- | :--- | :--- |
-| 扩展、同步、技能、配置 | `npm test` | 预设单元测试和随包维护的 Patty 测试 |
+| 扩展、同步、技能、配置 | `npm test` | 预设单元测试 |
+| 本地一键验收 | `npm run verify` | 离线上游自检、Node 测试、Pi CLI 冒烟；不包含 Python、真实模型或远程服务 |
 | Pi 加载与工具调用 | `npm run test:smoke` | 真实 Pi CLI、临时用户目录、本地模拟服务，无需模型密钥 |
 | SSH、策略、Python 依赖 | `npm run test:termius` | uv 隔离环境中的 Termius 单元测试，不等于真实主机验证 |
 | 协作提示或工具说明 | [行为评测](../bench/README.md) | 对照实际任务表现，需要可用模型，可能计费 |
 | 准备推送 | `./scripts/scan-secrets.sh` | 扫描工作树与完整 Git 历史 |
+
+## 测试放在哪里
+
+`test/` 按功能分组，`npm test` 递归发现 `*.test.ts`。只测一个领域时，例如 `node --experimental-strip-types --test --test-force-exit "test/ui/*.test.ts"`。
+
+| 目录 | 内容 |
+| :--- | :--- |
+| `config/` | 同步计划、模板、迁移、写入及备份 |
+| `ui/` | 菜单、语言、字体、状态栏与工具渲染 |
+| `session/` | 模型继承、缓存和终端会话 |
+| `skills/` | 技能命令与关联资料 |
+| `security/` | 私有权限、脱敏规则和专用样本 |
+| `termius/` | 离线主机索引、策略、审批和交互 |
+| `maintenance/` | 评测分析、上游维护和发布脚本 |
+| `support/` | 多个领域共用的测试辅助函数，不放测试入口 |
 
 ## 本地调试
 
@@ -42,14 +58,17 @@ npm test
 | 想修改什么 | 从哪里开始 |
 | :--- | :--- |
 | 控制面板、语言与环境检查 | [pi-preset.ts](../extensions/pi-preset.ts) · [preset-menu.ts](../src/preset-menu.ts) · [i18n.ts](../src/i18n.ts) · [preset-health.ts](../src/preset-health.ts) |
+| 预设偏好与排版 | [preset-settings.ts](../src/preset-settings.ts) 负责语言和脱敏的安全读写；[preset-text.ts](../src/preset-text.ts) 负责按显示宽度裁剪、折行 |
 | 同步目标、预览与写入 | [manifest.ts](../src/manifest.ts) → [plan.ts](../src/plan.ts) → [apply.ts](../src/apply.ts) |
 | 模型模板与迁移 | [templates/](../templates) · [models-template.ts](../src/models-template.ts) · [models-template-run.ts](../src/models-template-run.ts) |
 | 状态栏、工具行、快捷键 | [extensions/](../extensions) 中的 `vibrant-footer.ts`、`compact-tools.ts`、`escape-over-ssh.ts` |
 | 会话与缓存 | `inherit-model.ts`、`cache-retention.ts`、`idle-keepwarm.ts`，见[行为说明](extensions.md) |
-| 后台任务和脱敏 | [bg-tasks.ts](../extensions/bg-tasks.ts) · [secret-redact.ts](../extensions/secret-redact.ts) · [脱敏实现](../src/secret-redact) |
-| 技能与协作提示 | [技能加载层](../src/skills-store) · [技能原文](../skills-store) · [working-style.ts](../src/working-style.ts) |
+| 工具输出脱敏 | [secret-redact.ts](../extensions/secret-redact.ts) · [脱敏实现](../src/secret-redact) |
+| 开发技能 | [原生发现配置](../package.json) · [技能原文](../skills-store/mattpocock) · [命令引用适配](../extensions/matt-skills.ts) · [关联资料](skills-store.md#关联资料) |
+| 离线评测分析 | [用量费率](../bench/usage.mjs) · [分析脚本](../bench/analyze.mjs) · [行为评测方法](../bench/README.md) |
 | 浏览器与 SSH | [Chrome 启动器](../scripts/chrome-devtools.mjs) · [Termius 模块索引](termius-design.md#模块索引) |
-| 上游组件及本地补丁 | [vendor/](../vendor) · [UPSTREAM.json](../vendor/UPSTREAM.json) |
+| npm 插件与资源入口 | [package.json](../package.json) 的 `pi` 字段；[Blackhole 入口](../extensions/blackhole.ts) 仅初始化缺失的全局配置，再直接调用上游 |
+| 本地副本及补丁 | [UPSTREAM.json](../vendor/UPSTREAM.json) 只记录 pi-apply-patch、termius-mcp 和 betterleaks-rules |
 
 ### 维护时要保留的行为
 
@@ -60,29 +79,67 @@ npm test
 
 ## 上游维护
 
-随包维护的组件是经过审查的副本，而非自动镜像。这样一次更新即可分发本地修复，代价是需要逐项审查上游变化。在本仓库可用 [`/skill:preset-upstream`](../.pi/skills/preset-upstream/SKILL.md) 检查扩展、MCP 和技能，先看方案再决定是否同步。
+工作流负责发现变化、生成候选和跑测试。仓库专用的 [`preset-upstream`](../.pi/skills/preset-upstream/SKILL.md) 只在手动调用时加载，不进入日常技能索引。默认只读，既不重跑同步，也不代替人合并。
+
+| 何时用 | Pi 命令 |
+| :--- | :--- |
+| 审查机器人 PR 的差异、风险和本地补丁 | `/skill:preset-upstream`，也可用 `/skill:preset-upstream review 123` 指定 PR |
+| 没有 PR，排查是否无变化、被跳过或验证失败 | `/skill:preset-upstream` |
+| 单独评估 Termius 上游，不改变审阅游标 | `/skill:preset-upstream termius-mcp` |
+| 只检查本地漂移 / 主动查远端 | `/skill:preset-upstream health` / `/skill:preset-upstream watch` |
+
+工作树有未提交改动时只读调查，不自动覆盖。三类来源分开处理：
+
+- [vendor/UPSTREAM.json](../vendor/UPSTREAM.json) 和[技能快照](skills-zh.md#来源)：比对固定提交，逐项确认本地补丁是否仍需要。许可证、主机密钥、授权与网络行为优先审查。
+- [package.json](../package.json)：Pi 开发版本和 Chrome MCP 对照 npm 正式版本；主分支领先不等于已经发布。
+- [借鉴来源](../scripts/upstream-sources.json)：只跟踪设计线索，不安装、不合并。`bootstrap` 是首次观察的提交，不是已完成的评审；逐项调查后才能将其改为 `reviewed`，记录日期、依据和待办。
 
 ```bash
+npm run upstream:doctor
+npm run upstream:watch
+npm run upstream:watch -- --online --source pi
+npm run upstream:watch -- --online --json
 npm run upstream -- status
-npm run upstream -- diff pi-patty-bg-tasks
+npm run upstream -- diff pi-apply-patch
 npm run upstream -- check
 ```
 
-`status` 查看已记录提交之后的变化，`diff` 查看指定组件，`check` 对比本地副本与记录的上游版本。上游仓库缓存于 `~/.cache/pi-preset-upstream`。
+`upstream:doctor` 离线检查本地清单、版本、文档、测试入口及[本地副本指纹](../scripts/upstream-lock.json)。它需要 Git 工作树；指纹用于发现未解释的改动，不验证来源可信度。`upstream:watch` 默认离线；`--online` 只读查询 GitHub 与 npm，可重复指定 `--source`，也支持 `--markdown`。退出码 0 表示检查完整，不表示无更新；1 表示参数或清单问题；2 表示部分来源受限、比较不完整或分叉。标题分类是提示，不是修复结论。
+
+[只读巡检](../.github/workflows/upstream-watch.yml)和[合并更新候选](../.github/workflows/upstream-pr.yml)每周一、四 02:23 UTC 分别运行，也可以在 GitHub Actions 里单独手动触发。只有默认分支上的候选任务会写 PR。十项精确锁定的 npm 插件、Chrome DevTools MCP、Matt 技能、原版 Git Apply Patch 和 Betterleaks 规则汇总在一个 PR 中。Termius、Pi 本体和仅供参考的仓库只巡检，单独维护。
+
+### 自动更新 PR
+
+1. 在仓库 **Settings → Actions → General → Workflow permissions** 允许 GitHub Actions 创建 PR，并确认组织策略允许工作流申请 `contents: write` 和 `pull-requests: write`。不需要允许自动合并。首次可在默认分支手动运行「上游更新候选」。
+2. `prepare` 从干净检出生成候选差异。npm 核对发布归属、版本、许可和完整性，只更新精确依赖和锁文件，不提交 `node_modules`。Git 源读取固定提交的允许文件，不执行上游安装脚本；本地漂移会中止。跳过的来源和原因列在运行摘要中。无变化不建 PR。
+3. `verify` 在独立只读任务中应用差异，执行 `npm ci --ignore-scripts`、`npm run verify` 和 `node bench/footprint.mjs`。只有成功后，`publish` 才在另一个运行器上用同一份差异创建或刷新 `automation/upstream` 的 PR。写权限任务不执行候选代码。未通过时查看 Actions 日志和候选差异文件，不发布未通过的版本。
+4. 人工审查 PR。特别留意授权、网络、安装脚本、技能触发条件及本地补丁是否仍有必要。该分支由机器人重新生成，手工修复请另开分支，不要在机器人分支长期叠加改动。合并后用户更新 pi-preset 即可获得整组版本，不需要单独安装这些插件。
+
+在**干净的一次性检出**中可用 `npm run upstream:bundle -- --write` 演练联网生成。这个命令只生成本地修改，不提交、不推送、不建 PR。随后执行 `npm ci --ignore-scripts` 和 `npm run verify`。修改可能跨多个文件，失败时不要采用残缺差异。
+
+### 手动检查与移植
+
+`status` 查看已记录提交之后的变化，`diff` 查看指定组件，`check` 对比本地副本与记录的上游版本，列出本地差异供逐项解释。三者都可能联网；上游仓库缓存于 `~/.cache/pi-preset-upstream`。
 
 **以下命令会修改工作树**，仅在选定更新后执行。也可以只手动移植所需改动。
 
 ```bash
-npm run upstream -- pull pi-patty-bg-tasks
+npm run upstream -- pull pi-apply-patch --dry-run
+# 确认预览、权限、许可证和完整提交号后，才在干净副本执行：
+npm run upstream -- pull pi-apply-patch --to <已审查的40位提交号>
 ```
 
-`pull` 支持 `--to REV`，使用 `git merge-file` 逐文件三方合并，可能留下冲突标记，并更新来源记录，不会自动提交。检查差异、解决冲突、更新 `localChanges` 并运行相关测试。跳过的改动注明 `Not taken from upstream …`。
+`pull` 在写入前计算完整合并方案。发生冲突、本地保留/移除的文件需要处理、许可证文件变化，或未授权删除时，退出码为 2，不写入合并结果。逐项批准的删除还需要 `--allow-remove`。磁盘错误不保证多文件回滚，须在隔离副本核对。`import` 要求单独指定一个来源，不用于强行解决冲突。更新 `localChanges`，跳过的改动注明 `Not taken from upstream …`。`node scripts/upstream-doctor.mjs --candidate` 只输出候选摘要；检查本地差异后仅替换已核实的条目，再跑 `npm run verify`。不自动提交。
 
 ### 依赖与版本
 
+- 默认包的十个 npm 插件按依赖版本更新，不走 `upstream pull`。同步锁文件和[组件版本表](extensions.md#内置组件)，核对实际发布包的入口、许可证和网络行为。九个扩展直接引用 `node_modules` 路径，`pi-blackhole` 由本地入口导入，不要重复注册。
+- 验证默认包加载 `pi-subagents` 的 `council-mode` 和六个提示模板，并按 Matt 技能原始 frontmatter 生成索引。用临时用户目录分别检查 Blackhole 首次初始化和已有配置保留，不用真实搜索验证注册。
+
 - Pi 运行时包使用 `peerDependencies: "*"`，开发依赖固定具体版本。星号不是兼容承诺。升级前查看 Pi 变更记录，尤其是扩展使用的导出和工具接口。
-- 提交 `package-lock.json`。FFF 原生库按平台安装。Chrome DevTools MCP 版本需与 [manifest.ts](../src/manifest.ts) 一致。
+- 提交 `package-lock.json`。Chrome DevTools MCP 版本需与 [manifest.ts](../src/manifest.ts) 一致。
 - Termius 更新 Python 依赖时，用 `uv pip compile --universal --python-version 3.9` 解析 `setup.py` 的公开依赖，审查 [constraints.txt](../vendor/termius-mcp/constraints.txt)。两种安装路径共用约束文件。
+- 本地修补优先放在 `extensions/patch_<插件名>.ts`，在 `package.json` 的 `pi.extensions` 中显式注册，不直接修改 `node_modules`。若补丁需要包装某个上游入口，用包装器替换原入口，避免注册两次。写清对应上游问题、移除条件并补回归测试。定时任务不会修改这些文件。需要改第三方内部实现而无法用公开接口修补时，改为单独维护，不能假设文件名本身就能替换上游代码。
 - Matt Pocock 技能保留上游正文，依赖加载适配放在预设侧。`scripts/migrate-vendored.ts` 仅用于历史 0.1 → 0.2 迁移，不适用于[升级至 1.0.0](release-1.0.0.md)。
 
 ## 发布版本

@@ -11,7 +11,7 @@
  * are the base definition's own.
  */
 
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ToolDefinition, ToolRenderers } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 
 /** The renderers' context argument (pi 1.4 no longer exports the type by name). */
@@ -35,7 +35,7 @@ export class LineCapComponent implements Component {
 		this.hint = hint;
 	}
 
-	render(width: number): string[] {
+	render(width: number): readonly string[] {
 		const lines = this.inner.render(width);
 		if (this.expanded || lines.length <= this.maxLines) return lines;
 		const kept = Math.max(1, this.maxLines - 1);
@@ -75,7 +75,7 @@ function wrap(
 }
 
 /** A copy of `base` whose collapsed call and result rows are line-capped. */
-export function withLineCap<T extends ToolDefinition<any, any, any>>(base: T, options: CapOptions): T {
+export function withLineCap<T extends ToolRenderers>(base: T, options: CapOptions): T {
 	const { renderCall, renderResult } = base;
 	const capped: T = { ...base };
 	if (renderCall) {

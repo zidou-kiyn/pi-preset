@@ -82,6 +82,7 @@ export function parseHostRow(value: unknown): HostRow | undefined {
 export class HostIndex {
 	private list: HostList | undefined;
 	private pending: Promise<HostList | undefined> | undefined;
+	private generation = 0;
 	private failure: string | undefined;
 	private readonly fetchHosts: FetchHosts;
 
@@ -105,9 +106,11 @@ export class HostIndex {
 
 	/** Load the list (pulling first when `sync` and the cache is old). Concurrent calls share one load. */
 	refresh(sync = false): Promise<HostList | undefined> {
+		const generation = this.generation;
 		this.pending ??= (async () => {
 			try {
 				const response = await this.fetchHosts(sync);
+				if (generation !== this.generation) return undefined;
 				if (response.ok !== true) {
 					this.failure = String(response.error ?? response.code ?? "unknown error");
 					return this.list;
@@ -123,18 +126,22 @@ export class HostIndex {
 				this.failure = undefined;
 				return this.list;
 			} catch (error) {
+				if (generation !== this.generation) return undefined;
 				this.failure = (error as Error).message;
 				return this.list;
 			} finally {
-				this.pending = undefined;
+				if (generation === this.generation) this.pending = undefined;
 			}
 		})();
 		return this.pending;
 	}
 
-	/** Forget the list (sign-out). */
+	/** Sign-out detaches any in-flight load; its callers must not receive either account's hosts. */
 	clear(): void {
+		this.generation++;
+		this.pending = undefined;
 		this.list = undefined;
+		this.failure = undefined;
 	}
 
 	/** Hosts `name` can mean: the numeric id, the cloud id, or the exact label (labels can repeat). */

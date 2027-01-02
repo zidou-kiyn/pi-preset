@@ -1,0 +1,22 @@
+{
+	"pi-apply-patch": {
+		"commit": "b3443c9611b2e279268a9ee16b4115b216ba1036",
+		"files": 8,
+		"sha256": "a224aa40f4888637e5da81a5f2a01b0d372735cca7c7507f9d39b6d9a64c5048"
+	},
+	"termius-mcp": {
+		"commit": "5d759a2a552fa7acc09f52ee19530eaaef6a950f",
+		"files": 102,
+		"sha256": "28fdd85ea9f668e04889bc2b916a56c7ecd9e26799a7e4fa5f9a635f87bf123f"
+	},
+	"betterleaks-rules": {
+		"commit": "bc75d2b1c15aa90276023ec7fd4c61ef5853af76",
+		"files": 2,
+		"sha256": "dcabfbd9e08bd6f7f50fedee8efe4f7ae666378a967672d33c50487bfb7b8d11"
+	},
+	"mattpocock": {
+		"commit": "558baad362af1352fb24c7998d758ba15ed8d581",
+		"files": 81,
+		"sha256": "08362ea6921e8fa11e1fcbcf0df510796843d17ff386d88cbff5542d799d3652"
+	}
+}

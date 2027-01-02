@@ -10,7 +10,7 @@
  * (`pi -p` subagents inherit the env).
  *
  * Effect: Anthropic requests use a 1h cache_control TTL, OpenAI Responses
- * requests ask for 24h retention where the provider's compat allows it, and
+ * requests use 30m in the Astra template (legacy mode: up to 24h), and
  * cache warming schedules against the model's `promptCache.long` lifetime.
  *
  * An explicit value is respected: PI_CACHE_RETENTION=short (or anything else

@@ -37,6 +37,7 @@
 
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { chooseValue, type MenuItem, type Notice, Signal, showMenu } from "../src/preset-menu.ts";
+import { requestSignIn } from "../src/termius/sign-in.ts";
 import { promptMaskedWithUi } from "../src/preset-ui.ts";
 import { activityToday, appendActivity, clearActivity, readActivity } from "../src/termius/activity.ts";
 import { runActivityView } from "../src/termius/activity-view.ts";
@@ -88,30 +89,50 @@ interface AccountState {
 	data?: LoginResponse;
 }
 
+/** Replaced on session changes and disable, even when the next session reuses the same UI. */
+interface SessionResources {
+	keyPrompt?: Awaited<ReturnType<typeof hostKeyPrompt>>;
+	startingPrompt?: Promise<void>;
+	installing?: Promise<void>;
+	installStep?: string;
+	installError?: string;
+	updateUi?: ExtensionContext["ui"];
+}
+
 export default function termiusExtension(pi: ExtensionAPI): void {
 	let config = readConfig();
 	const grants = new SessionGrants();
 	const changed = new Signal();
-	let installing: Promise<void> | undefined;
-	let installStep: string | undefined;
-	let installError: string | undefined;
-	let registered = false;
+	let resources: SessionResources = {};
+	let registered: "plain" | "prompt" | "expired" | undefined;
 	let account: AccountState = { loading: false };
 	let activeHosts: string[] = [];
 	let statusCtx: Pick<ExtensionContext, "hasUI" | "ui" | "mode"> | undefined;
-	let keyPrompt: Awaited<ReturnType<typeof hostKeyPrompt>>;
+
+	const resetResources = () => {
+		const previous = resources;
+		resources = {};
+		hosts.clear();
+		if (registered === "prompt") registered = "expired";
+		previous.keyPrompt?.close();
+		previous.updateUi?.setStatus(UPDATE_STATUS_KEY, undefined);
+		account.loading = false;
+	};
 
 	/** What the server process and login-json get: the proxy and where the policy file is. */
 	const serverEnv = (): Record<string, string> => ({
 		...proxyServerEnv(config),
 		TERMIUS_MCP_POLICY: configPath(),
-		TERMIUS_KEY_PROMPT: keyPrompt?.env.TERMIUS_KEY_PROMPT ?? "",
+		TERMIUS_KEY_PROMPT: resources.keyPrompt?.env.TERMIUS_KEY_PROMPT ?? "",
 	});
+
+	// Track the environment, not the bridge itself: a closed listener must not
+	// be retained, and a subsequent print session needs an empty prompt address.
+	const registrationMode = (): "prompt" | "plain" => resources.keyPrompt ? "prompt" : "plain";
 
 	/** (Re)start the server with the current config; a no-op while disabled. */
 	const register = () => {
 		if (!isEnabled(config)) return;
-		registered = true;
 		pi.registerMcpServer(SERVER, {
 			command: serverBinary(),
 			args: [],
@@ -120,18 +141,27 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 			description:
 				"Termius SSH/SFTP: inspect inventory, run authorized commands and transfer files. Resolve duplicate labels by host ID. Check exit status. Never request credentials in chat or bypass a denied operation.",
 		});
+		registered = registrationMode();
 	};
 
 	/** Disconnect the server and drop its tools for this session. */
 	const unregister = () => {
-		keyPrompt?.close();
-		keyPrompt = undefined;
 		if (!registered) return;
-		registered = false;
+		registered = undefined;
 		pi.unregisterMcpServer(SERVER);
 	};
 
 	if (installState() !== "missing") register();
+
+	/** A different session can turn the server off between commands. */
+	const adoptConfig = (next: TermiusConfig) => {
+		const disabled = isEnabled(config) && !isEnabled(next);
+		config = next;
+		if (disabled) {
+			resetResources();
+			unregister();
+		}
+	};
 
 	// ── footer ──────────────────────────────────────────────────────────────
 
@@ -150,14 +180,16 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 
 	/** Save a config change (re-reading the file first) and refresh what shows it. */
 	const update = (change: (current: TermiusConfig) => TermiusConfig) => {
-		config = updateConfig(change);
+		adoptConfig(updateConfig(change));
 		updateFooter();
 		changed.emit();
 	};
 
 	const hosts = new HostIndex(async (sync) => {
+		const owner = resources;
 		if (installState() === "missing") return { ok: false, code: "not_installed", error: messages().notInstalled };
 		const response = await loginJson({ action: "hosts", sync }, serverEnv());
+		if (owner !== resources) return response;
 		// The first list is the baseline: hosts in it are not marked new.
 		if (response.ok === true && Array.isArray(response.hosts) && readConfig().knownHosts === undefined) {
 			const keys = response.hosts.map((row) => String((row as Record<string, unknown>).cloud_id ?? "")).filter(Boolean);
@@ -194,66 +226,103 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 	});
 
 	const startPrompt = async () => {
+		const owner = resources;
 		const ctx = statusCtx;
-		if (!ctx || keyPrompt || !isEnabled(config)) return;
-		try {
-			keyPrompt = await hostKeyPrompt(ctx, (title, choices, signal) =>
-				gate.serial(async () => signal.aborted ? undefined : ctx.ui.select(title, choices, { signal })),
-			);
-		} catch {
-			ctx.ui.notify(messages().keyUnavailable, "warning");
-		}
+		if (!ctx?.hasUI || ctx.mode !== "tui" || owner.keyPrompt || !isEnabled(config)) return;
+		owner.startingPrompt ??= (async () => {
+			try {
+				const prompt = await hostKeyPrompt(ctx, (title, choices, signal) =>
+					gate.serial(async () => {
+						if (owner !== resources || signal.aborted || !isEnabled(config)) return undefined;
+						const choice = await ctx.ui.select(title, choices, { signal });
+						return owner === resources && !signal.aborted && isEnabled(config) ? choice : undefined;
+					}),
+				);
+				if (owner !== resources || !isEnabled(config)) prompt?.close();
+				else owner.keyPrompt = prompt;
+			} catch {
+				if (owner === resources && isEnabled(config)) ctx.ui.notify(messages().keyUnavailable, "warning");
+			} finally {
+				owner.startingPrompt = undefined;
+			}
+		})();
+		return owner.startingPrompt;
 	};
 
 	pi.on("session_shutdown", async () => {
-		keyPrompt?.close();
-		keyPrompt = undefined;
+		resetResources();
 		statusCtx = undefined;
 	});
 
+	// The installer stages files in a shared directory. A new session can queue its
+	// own build, but must not remove the previous one's files while it is running.
+	let building: Promise<void> | undefined;
+
 	/** Build the environment for the current source, then move this session's server onto it. */
 	const reinstall = (): Promise<void> => {
-		installing ??= (async () => {
-			installError = undefined;
+		const owner = resources;
+		owner.installing ??= (async () => {
+			owner.installError = undefined;
 			changed.emit();
 			try {
-				await install({
+				if (building) {
+					// Only the original caller handles that build's error.
+					await building.catch(() => undefined);
+					if (owner !== resources) return;
+				}
+				building = install({
 					log: (line) => {
-						installStep = line;
+						if (owner !== resources) return;
+						owner.installStep = line;
 						changed.emit();
 					},
 				});
+				try {
+					await building;
+				} finally {
+					building = undefined;
+				}
+				if (owner !== resources) return;
 				await startPrompt();
-				register();
+				if (owner === resources) register();
 			} catch (error) {
-				installError = (error as Error).message;
+				owner.installError = (error as Error).message;
 				throw error;
 			} finally {
-				installStep = undefined;
-				installing = undefined;
-				changed.emit();
+				owner.installStep = undefined;
+				owner.installing = undefined;
+				if (owner === resources) changed.emit();
 			}
 		})();
-		return installing;
+		return owner.installing;
 	};
 
 	/** Fetch the account state in the background; the menu re-renders when it arrives. */
 	const refreshAccount = () => {
-		if (installState() === "missing" || installing) return;
+		const owner = resources;
+		if (installState() === "missing" || owner.installing) return;
 		account = { ...account, loading: true };
 		changed.emit();
 		loginJson({ action: "status" })
 			.then((data) => {
+				if (owner !== resources) return;
 				account = { loading: false, data };
-				if (data.ok && data.logged_in && !hosts.loading) void hosts.refresh(false).finally(() => changed.emit());
+				if (data.ok && data.logged_in && !hosts.loading) void hosts.refresh(false).finally(() => {
+					if (owner === resources) changed.emit();
+				});
 			})
 			.catch((error: Error) => {
+				if (owner !== resources) return;
 				account = { loading: false, data: { ok: false, error: error.message } };
 			})
-			.finally(() => changed.emit());
+			.finally(() => {
+				if (owner === resources) changed.emit();
+			});
 	};
 
 	pi.on("session_start", async (event, ctx) => {
+		resetResources();
+		const owner = resources;
 		statusCtx = ctx;
 		config = readConfig();
 		// Grants survive /reload only (session-state.ts).
@@ -265,14 +334,24 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 		if (!isEnabled(config)) unregister();
 		else if (installState() !== "missing") {
 			await startPrompt();
-			if (!registered || keyPrompt) register();
+			if (owner !== resources) return;
+			if (registered !== registrationMode()) register();
 		}
 		if (isEnabled(config) && installState() === "outdated") {
+			owner.updateUi = ctx.ui;
 			ctx.ui.setStatus(UPDATE_STATUS_KEY, "termius: updating…");
 			reinstall()
-				.then(() => ctx.ui.notify("termius: MCP server updated", "info"))
-				.catch((error: Error) => ctx.ui.notify(`termius: ${messages().updateFailed(error.message)}`, "error"))
-				.finally(() => ctx.ui.setStatus(UPDATE_STATUS_KEY, undefined));
+				.then(() => {
+					if (owner === resources) ctx.ui.notify("termius: MCP server updated", "info");
+				})
+				.catch((error: Error) => {
+					if (owner === resources) ctx.ui.notify(`termius: ${messages().updateFailed(error.message)}`, "error");
+				})
+				.finally(() => {
+					if (owner !== resources) return;
+					owner.updateUi = undefined;
+					ctx.ui.setStatus(UPDATE_STATUS_KEY, undefined);
+				});
 		} else {
 			removeOldEnvironments();
 		}
@@ -283,7 +362,7 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 		const verdict = guardToolCall(event.toolName, event.input);
 		if (verdict.block) return { block: true, reason: verdict.reason };
 		statusCtx = ctx;
-		config = readConfig();
+		adoptConfig(readConfig());
 		return gate.onToolCall(event as never, ctx);
 	});
 
@@ -322,78 +401,17 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 			: { text: m.signedInSyncFailed(String(response.username ?? "?"), String(response.sync_error ?? "?")), type: "warning" };
 	};
 
-	/** Run a login request, asking for an authenticator code or app approval when needed. */
-	const loginWithRetries = async (ctx: ExtensionCommandContext, request: Record<string, unknown>): Promise<Notice | undefined> => {
-		const m = messages();
-		let response = await loginJson(request);
-		for (let attempt = 0; attempt < 3 && !response.ok; attempt++) {
-			if (response.code === "otp_required") {
-				const otp = await promptMaskedWithUi(ctx, m.otpTitle, m.otpHint);
-				if (!otp) return undefined;
-				response = await loginJson({ ...request, otp: otp.trim() });
-			} else if (response.code === "approve_required") {
-				const next = await showMenu(ctx, () => ({
-					title: m.approveTitle,
-					status: [m.approveStatus],
-					items: [{ value: "retry", label: m.approveRetry }],
-					cancelLabel: m.cancel,
-				}));
-				if (next !== "retry") return undefined;
-				response = await loginJson(request);
-			} else {
-				break;
-			}
-		}
-		return loginNotice(response);
-	};
-
 	const login = async (ctx: ExtensionCommandContext): Promise<Notice | undefined> => {
-		const m = messages();
-		if (ctx.mode !== "tui") return { text: m.signInTui, type: "warning" };
-		const method = await chooseValue(
-			ctx,
-			m.signInWith,
-			[
-				{ value: "email", label: m.emailPassword },
-				{ value: "google", label: m.google, description: m.googleHelp },
-			],
-			"email",
-		);
-		if (!method) return undefined;
-		let storage = await loginJson({ action: "storage" });
-		if (!storage.ok && storage.code === "file_consent_required") {
-			const choice = await showMenu(ctx, () => ({
-				title: m.fileStore,
-				status: [m.fileWarning],
-				items: [
-					{ value: "cancel", label: m.cancel },
-					{ value: "file", label: m.useFile },
-				],
-				cancelLabel: m.cancel,
-			}));
-			if (choice !== "file") return undefined;
-			storage = await loginJson({ action: "storage", allow_file: true });
-		}
-		if (!storage.ok) return loginNotice(storage);
-		if (method === "google") {
-			const start = await loginJson({ action: "google_url" });
-			if (!start.ok) return loginNotice(start);
-			await ctx.ui.editor(m.googleEditor, String(start.url));
-			const callback = await promptMaskedWithUi(ctx, m.callbackTitle, "termius://app/continue-sso?...");
-			if (!callback) return undefined;
-			const password = await promptMaskedWithUi(ctx, m.vaultPasswordTitle, m.vaultPasswordHint);
-			if (!password) return undefined;
-			return loginWithRetries(ctx, { action: "google", callback_url: callback.trim(), password });
-		}
-		const username = await ctx.ui.input(m.emailTitle, "you@example.com");
-		if (!username) return undefined;
-		const password = await promptMaskedWithUi(ctx, m.passwordTitle, m.passwordHint);
-		if (!password) return undefined;
-		return loginWithRetries(ctx, { action: "email", username: username.trim(), password });
+		if (ctx.mode !== "tui") return { text: messages().signInTui, type: "warning" };
+		const owner = resources;
+		const response = await requestSignIn(ctx, () => owner === resources);
+		if (owner !== resources || !response) return;
+		return loginNotice(response);
 	};
 
 	/** Install uv when neither uv nor Python exists (asks first), then the server. */
 	const setup = async (ctx: ExtensionCommandContext): Promise<Notice | undefined> => {
+		const owner = resources;
 		const m = messages();
 		if (!findUv() && !findPython()) {
 			const installer = uvInstallerCommand();
@@ -405,29 +423,34 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 					items: [{ value: "yes", label: m.uvInstall }],
 					cancelLabel: m.cancel,
 				}))) === "yes";
+			if (owner !== resources) return;
 			if (!ok) return { text: m.uvFirst(installer.display), type: "warning" };
 			await installUv();
+			if (owner !== resources) return;
 		}
 		try {
 			await reinstall();
 		} catch (error) {
 			return { text: m.installFailed((error as Error).message), type: "error" };
 		}
+		if (owner !== resources) return;
 		refreshAccount();
 		return { text: m.installed, type: "success" };
 	};
 
-	const sync = async (): Promise<Notice> => {
+	const sync = async (): Promise<Notice | undefined> => {
+		const owner = resources;
 		const m = messages();
 		if (installState() === "missing") return { text: m.notInstalled, type: "warning" };
 		const response = await loginJson({ action: "sync" });
+		if (owner !== resources) return;
 		if (!response.ok) return { text: m.syncFailed(String(response.error ?? response.code)), type: "error" };
 		register(); // starts it if needed; a running server re-reads the cache on its next call
 		void hosts.refresh(false).finally(() => changed.emit());
 		return { text: m.synced(Number(response.hosts ?? 0)), type: "success" };
 	};
 
-	const setEnabled = async (enabled: boolean): Promise<Notice> => {
+	const setEnabled = async (enabled: boolean): Promise<Notice | undefined> => {
 		const m = messages();
 		if (isEnabled(config) !== enabled) {
 			update((current) => {
@@ -436,13 +459,16 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 				else next.enabled = false;
 				return next;
 			});
-		}
-		if (!enabled) {
+		} else if (!enabled) {
+			resetResources();
 			unregister();
-			return { text: m.turnedOff, type: "info" };
+			changed.emit();
 		}
+		if (!enabled) return { text: m.turnedOff, type: "info" };
 		if (installState() === "missing") return { text: m.turnedOnPendingInstall, type: "info" };
+		const owner = resources;
 		await startPrompt();
+		if (owner !== resources) return;
 		// Sessions skip the update reinstall while it is off; catch up now.
 		if (installState() === "outdated") {
 			try {
@@ -450,7 +476,7 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 			} catch (error) {
 				return { text: m.updateFailed((error as Error).message), type: "error" };
 			}
-		} else if (!registered) register();
+		} else if (registered !== registrationMode()) register();
 		return { text: m.turnedOn, type: "success" };
 	};
 
@@ -561,6 +587,7 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 	};
 
 	const logout = async (ctx: ExtensionCommandContext): Promise<Notice | undefined> => {
+		const owner = resources;
 		const m = messages();
 		if (installState() === "missing") return undefined;
 		if (ctx.hasUI) {
@@ -570,9 +597,10 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 				items: [{ value: "yes", label: m.signOutConfirm }],
 				cancelLabel: m.cancel,
 			}));
-			if (sure !== "yes") return undefined;
+			if (owner !== resources || sure !== "yes") return undefined;
 		}
 		const response = await loginJson({ action: "logout" });
+		if (owner !== resources) return;
 		register();
 		if (response.ok) {
 			hosts.clear();
@@ -587,6 +615,7 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 
 	const statusLines = (): string[] => {
 		const m = messages();
+		const { installing, installStep, installError } = resources;
 		const state = installState();
 		const on = isEnabled(config);
 		const lines: string[] = [];
@@ -630,6 +659,7 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 
 	const menuItems = (): MenuItem[] => {
 		const m = messages();
+		const { installing } = resources;
 		const state = installState();
 		if (state === "missing" || installing) {
 			return installing ? [onOffItem()] : [{ value: "setup", label: m.itemSetup, description: m.setupHelp }, onOffItem()];
@@ -661,29 +691,39 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 		let notice: Notice | undefined;
 		let selected: string | undefined;
 		// First open: install right away when uv or Python is there (no question to ask).
-		if (installState() === "missing" && !installing && (findUv() || findPython())) {
+		if (installState() === "missing" && !resources.installing && (findUv() || findPython())) {
+			const owner = resources;
 			reinstall()
 				.then(() => {
+					if (owner !== resources) return;
 					// The account line below says whether a sign-in is still needed.
 					notice = { text: messages().installed, type: "success" };
 					refreshAccount();
 				})
-				.catch(() => {});
+				.catch(() => {
+					// reinstall already published installError to the active menu.
+				});
 		}
 		refreshAccount();
 		for (;;) {
+			let owner = resources;
 			const choice = await showMenu(
 				ctx,
 				() => ({ title: messages().title, status: statusLines(), notice, items: menuItems(), selected, cancelLabel: messages().close }),
 				changed.subscribe,
 			);
-			if (!choice) return;
+			if (!choice || owner !== resources) return;
 			selected = choice;
 			notice = undefined;
 			try {
-				const result = await runAction(ctx, choice);
+				const action = runAction(ctx, choice);
+				// Disable replaces the resources synchronously; its own notice is still current.
+				owner = resources;
+				const result = await action;
+				if (owner !== resources) return;
 				if (result) notice = result;
 			} catch (error) {
+				if (owner !== resources) return;
 				notice = { text: (error as Error).message, type: "error" };
 			}
 			if (choice === "login" || choice === "logout") refreshAccount();
@@ -744,7 +784,12 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 
 	/** `/termius status` outside the menu, e.g. in print mode. */
 	const printStatus = async (ctx: ExtensionCommandContext) => {
-		if (installState() !== "missing") account = { loading: false, data: await loginJson({ action: "status" }) };
+		if (installState() !== "missing") {
+			const owner = resources;
+			const data = await loginJson({ action: "status" });
+			if (owner !== resources) return;
+			account = { loading: false, data };
+		}
 		const m = messages();
 		ctx.ui.notify(`termius\n${statusLines().join("\n")}\n${m.itemProxy}: ${describeProxy(config)}`, "info");
 	};
@@ -766,7 +811,8 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 			const words = args.trim().split(/\s+/).filter(Boolean);
 			const sub = words[0];
 			statusCtx = ctx;
-			config = readConfig();
+			adoptConfig(readConfig());
+			let owner = resources;
 			try {
 				if (!sub) {
 					if (ctx.hasUI) await runMenu(ctx);
@@ -774,10 +820,12 @@ export default function termiusExtension(pi: ExtensionAPI): void {
 					return;
 				}
 				if (sub === "status") return await printStatus(ctx);
-				const result = await runAction(ctx, sub, words.slice(1));
-				if (result) ctx.ui.notify(`termius: ${result.text}`, result.type === "success" ? "info" : result.type);
+				const action = runAction(ctx, sub, words.slice(1));
+				owner = resources;
+				const result = await action;
+				if (owner === resources && result) ctx.ui.notify(`termius: ${result.text}`, result.type === "success" ? "info" : result.type);
 			} catch (error) {
-				ctx.ui.notify(`termius: ${(error as Error).message}`, "error");
+				if (owner === resources) ctx.ui.notify(`termius: ${(error as Error).message}`, "error");
 			}
 		},
 	});

@@ -14,8 +14,8 @@ const MODEL = opt("model", "anthropic-proxy/claude-opus-5-5");
 const wantTasks = opt("tasks", tasks.map((t) => t.id).join(",")).split(",");
 const parallel = Number(opt("parallel", 3));
 // Which configs to compare, as [left, right] pairs. Default: the three questions the
-// benchmark asks (did the preset change help, is it better than plain pi, does working-style matter).
-const PAIRS = opt("pairs", "old:new,pure:new,new:nostyle").split(",").map((p) => p.split(":"));
+// benchmark asks (did the preset change help, is it better than plain pi).
+const PAIRS = opt("pairs", "old:new,pure:new").split(",").map((p) => p.split(":"));
 
 const RUBRIC = `你是一个严格的评审。两位 AI 编程助手（A 和 B）在同一个代码仓库里收到了同一个任务，下面是它们给用户的最终回复。请只根据回复文本和给出的客观检查结果打分，不要猜测哪个助手是哪个产品。
 

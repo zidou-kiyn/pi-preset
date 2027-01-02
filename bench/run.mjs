@@ -1,10 +1,11 @@
-// Usage: node bench/run.mjs [--tasks a,b] [--configs pure,old,new,nostyle] [--reps 1] [--rep-offset 0] [--parallel 2]
+// Usage: node bench/run.mjs [--tasks a,b] [--configs pure,old,new] [--reps 1] [--rep-offset 0] [--parallel 2]
 // Runs each task under each config in a fresh copy of the fixture and writes
 // bench/results/<task>-<config>-<rep>.{jsonl,json,err}. Run bench/setup.mjs first.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { estimateCost } from "./usage.mjs";
 import { tasks, writeFixtureEnv } from "./tasks.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -15,23 +16,16 @@ const RUN_TIMEOUT_MS = 20 * 60_000;
 const argv = process.argv.slice(2);
 const opt = (name, d) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : d; };
 const wantTasks = opt("tasks", tasks.map((t) => t.id).join(",")).split(",");
-const configs = opt("configs", "pure,old,new,nostyle").split(",");
+const configs = opt("configs", "pure,old,new").split(",");
 // config -> agent dir + extra env. "old" is the installed pi-preset 0.3.0, "new" the repo checkout.
 const CONFIGS = {
   pure: { dir: "agents/pure", env: {} },
   old: { dir: "agents/old", env: {} },
   new: { dir: "agents/new", env: {} },
-  nostyle: { dir: "agents/new", env: { PI_PRESET_WORKING_STYLE: "off" } },
 };
 for (const c of configs) {
   if (!CONFIGS[c]) throw new Error(`unknown config ${c}`);
   if (!fs.existsSync(path.join(ROOT, CONFIGS[c].dir, "settings.json"))) throw new Error(`${CONFIGS[c].dir} missing: run node bench/setup.mjs`);
-}
-// Official Anthropic rates for claude-opus-5-5 (USD / MTok), platform.claude.com/docs/en/about-claude/pricing
-const RATES = { input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8 };
-function officialCost(u) {
-  const w1h = u.cacheWrite1h ?? 0;
-  return (u.input * RATES.input + u.output * RATES.output + u.cacheRead * RATES.cacheRead + (u.cacheWrite - w1h) * RATES.cacheWrite5m + w1h * RATES.cacheWrite1h) / 1e6;
 }
 const reps = Number(opt("reps", 1));
 const repOffset = Number(opt("rep-offset", 0));
@@ -79,7 +73,7 @@ function parseEvents(jsonl) {
       const u = m.usage ?? {};
       usage.input += u.input ?? 0; usage.output += u.output ?? 0;
       usage.cacheRead += u.cacheRead ?? 0; usage.cacheWrite += u.cacheWrite ?? 0; usage.cacheWrite1h += u.cacheWrite1h ?? 0;
-      usage.cost += officialCost({ input: u.input ?? 0, output: u.output ?? 0, cacheRead: u.cacheRead ?? 0, cacheWrite: u.cacheWrite ?? 0, cacheWrite1h: u.cacheWrite1h ?? 0 });
+      usage.cost += estimateCost(u);
       usage.reasoning += u.reasoning ?? 0;
       if (m.stopReason === "error") errors++;
       for (const c of m.content ?? []) {

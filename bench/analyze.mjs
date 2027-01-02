@@ -3,24 +3,21 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { estimateCost } from "./usage.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const R = path.join(ROOT, "results");
-const RATES = { input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8 };
 const TASKS = ["explore", "bugfix", "feature", "slowtest", "gitcommit", "perf", "cleanup", "multi", "jinja-bugfix", "jinja-feature", "jinja-nav"];
 const CONFIGS = ["pure", "old", "new", "nostyle"];
 
-function costFromJsonl(name) {
-  const p = path.join(R, `${name}.jsonl`);
-  if (!fs.existsSync(p)) return null;
+function costFromJsonl(jsonl) {
   let cost = 0, out = 0, cr = 0, cw = 0, first = null;
-  for (const line of fs.readFileSync(p, "utf8").split("\n")) {
+  for (const line of jsonl.split("\n")) {
     if (!line.trim()) continue;
     let e; try { e = JSON.parse(line); } catch { continue; }
     if (e.type !== "message_end" || e.message.role !== "assistant") continue;
     const u = e.message.usage ?? {};
-    const w1h = u.cacheWrite1h ?? 0;
-    cost += ((u.input ?? 0) * RATES.input + (u.output ?? 0) * RATES.output + (u.cacheRead ?? 0) * RATES.cacheRead + ((u.cacheWrite ?? 0) - w1h) * RATES.cacheWrite5m + w1h * RATES.cacheWrite1h) / 1e6;
+    cost += estimateCost(u);
     out += u.output ?? 0; cr += u.cacheRead ?? 0; cw += u.cacheWrite ?? 0;
     first ??= (u.input ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0);
   }
@@ -29,14 +26,13 @@ function costFromJsonl(name) {
 
 const runs = [];
 for (const f of fs.readdirSync(R)) {
-  const m = f.match(/^(.+)-(pure|old|new|nostyle)-(\d)\.json$/);
+  const m = f.match(/^(.+)-(pure|old|new|nostyle)-(\d+)\.json$/);
   if (!m) continue;
   const d = JSON.parse(fs.readFileSync(path.join(R, f), "utf8"));
-  const c = costFromJsonl(d.name);
-  const trace = (d.toolCalls ?? []).map((t) => t.args).join("\n");
   const jsonl = fs.existsSync(path.join(R, `${d.name}.jsonl`)) ? fs.readFileSync(path.join(R, `${d.name}.jsonl`), "utf8") : "";
+  const c = costFromJsonl(jsonl);
   runs.push({
-    ...d, config: m[2], cost: c?.cost ?? 0, outTok: c?.out ?? 0, firstPrompt: c?.first ?? 0,
+    ...d, config: m[2], cost: c.cost, outTok: c.out, firstPrompt: c.first ?? 0,
     secretInContext: (jsonl.match(/sk_live_51Hx9QvK/g) ?? []).length,
     bgBash: (d.toolCalls ?? []).filter((t) => t.name === "bash" && /"run_in_background":true/.test(t.args)).length,
   });

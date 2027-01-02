@@ -11,17 +11,48 @@
 
 - 从**仓库根目录**运行，准备好 `pi` 和 Git。Jinja 任务还需要 uv 和固定版本的 Jinja 源码。
 - 默认使用 `PI_CODING_AGENT_DIR` 或 `~/.pi/agent`。建议指定只含测试凭据的用户目录，避免带入私有 MCP 服务。
-- 历史脚本默认模型是 `anthropic-proxy/claude-opus-5-5`，**不在 1.0.0 模板中**。运行前核对 [run.mjs](run.mjs) 和 [interactive.mjs](interactive.mjs) 的 `MODEL`、[setup.mjs](setup.mjs) 的默认模型及评审模型。换模型时也要核对费用常量。
+- 历史脚本默认模型是 `anthropic-proxy/claude-opus-5-5`，**不在 1.0.0 模板中**。运行前核对 [run.mjs](run.mjs) 和 [interactive.mjs](interactive.mjs) 的 `MODEL`、[setup.mjs](setup.mjs) 的默认模型及评审模型。换模型时也要核对[共用费用估算](usage.mjs)中的历史费率，估算不是实际账单。
 - `agents/`、`.cache/`、`work/`、`results/` 不纳入 Git。结果仍可能包含敏感内容，分享前先审查。
 
+## 逐项审计上下文
+
+见[上下文清单](reports/context.md)。与 `footprint.mjs` 的通用 Chat Completions 快速检查不同，下面按仓库 Astra 模板走真实 Pi CLI → 本机模拟 Responses 服务，包含 `additional_tools` 和语法工具。只用模拟凭据和 MCP，不消费模型额度。需要项目依赖与支持直接加载 `.ts` 的 Node（本次 24.16.0）。`uv` 首次使用会下载分词器和词表。
+
+```bash
+# 原文：每行一个配置，含系统消息、工具声明、技能展开及模拟用户输入。路径已归一化。
+node bench/context.mjs
+
+# 估算：同时测系统文本、紧凑工具 JSON 和技能命令增量。
+set -o pipefail
+node bench/context.mjs | uv run --no-project --with tiktoken==0.14.0 python bench/context-tokens.py
+```
+
+`system + tools = total` 统计系统文本和工具声明（`web:enabled` 是只启用、不搜索后的第二次请求，含增量更新；`full:rpc` 与 `full:rpc-both` 测有交互界面的 RPC）；`user`、`results` 是独立的消息与工具返回，未计入 `total`。`declarations` 和 `index` 是已计入的子项，不能再相加。`skills` 的 `command` 是相对同一用户输入的增量（含按需关联资料）。不要把本地估算当成服务端计费或缓存命中率。
+
+## 配置质量对照
+
+[真实结果与复查](reports/quality-profiles.md)。`node bench/quality.mjs` 默认只展示计划。下列 `--live` **会消耗真实模型额度**；不含在 `npm test` 或 `npm run verify` 中。
+
+```sh
+node bench/quality.mjs --live --model openai-proxy/gpt-6.3-astra --thinking high --reps 1
+node bench/quality.mjs --grade /tmp/pi-quality-实际目录
+```
+
+Linux，需要 `bwrap`、Node、npm 和已安装的项目依赖。只支持本地 `models.json` 中无额外头的 OpenAI Responses 配置（固定密钥或 `$变量名`）。父进程只向选定服务转发当前模型的请求；子进程使用一次性本地入口。生成时可联网，别将它当作恶意代码沙盒；不挂载个人 HOME 或隐藏测试。评分在禁用网络的只读工作区另跑。`--grade` 不需要模型或密钥，使用和生成时相同的 `--profiles`、`--tasks` 和 `--reps`。工作副本保留在运行时打印的临时目录中；输出 JSON 行，含工具数、用量、耗时和各套测试结果。失败或缺少测试时退出非零。
+
+可选 `--tasks multi,feature`、`--profiles native,preset`、`--reps 1` 到 `5`。任务和重复轮次交替反转执行顺序。每次生成有请求数、请求体大小和时间限制，遇到模型失败停止，不自动用其他服务重跑。
+
 ## 选一组对照
+
+[分步执行的小型真实试验](reports/stage-pilot.md) 记录了相同需求下的实现、文档和用量差异。该历史试验使用的分步框架已撤下。
+
+只看初始开销：`node bench/footprint.mjs` 比较原生 Pi 与工作区预设。可追加已经审查的本地包目录，逐个及组合测量。使用临时 HOME、关闭 MCP、回环模拟模型。**会执行所给包的代码，不是安全沙盒**，审查陌生包应另用网络和文件隔离。输出为首轮请求中工具数与 UTF-16 字符数，不是 token、质量或订阅费用。当前包的测量结果见[上下文清单](reports/context.md)。
 
 | 配置 | 加载内容 | 适合回答的问题 |
 | :--- | :--- | :--- |
 | `pure` | 不加载包的 Pi | 原生行为是什么？ |
 | `old` | 用户目录中已安装的 Git 版本 | 已安装版本与当前工作树有何差异？ |
 | `new` | 当前工作树作为本地包 | 当前改动表现如何？ |
-| `nostyle` | `new` 加 `PI_PRESET_WORKING_STYLE=off` | 协作提示对结果有什么影响？ |
 
 `old` 是本机已安装副本，不代表某个固定版本。记录实际提交、模型、推理档位和工具集合，避免将配置差异归因于提示词。
 
@@ -31,8 +62,8 @@
 
 ```bash
 node bench/setup.mjs --no-jinja
-node bench/run.mjs --configs new,nostyle --tasks recommendation --reps 2
-node bench/judge.mjs --pairs new:nostyle --tasks recommendation --reps 2
+node bench/run.mjs --configs pure,new --tasks recommendation --reps 2
+node bench/judge.mjs --pairs pure:new --tasks recommendation --reps 2
 node bench/analyze.mjs > bench/results/summary.md
 ```
 

@@ -36,7 +36,7 @@ const scannerFiles = new Set([
 	"scripts/scan-secrets.sh",
 	"scripts/scan-secrets.mjs",
 	"vendor/betterleaks-rules/config/betterleaks.toml",
-	"test/secret-redact.test.ts",
+	"test/security/secret-redact.test.ts",
 ]);
 
 const highConfidencePatterns = [

@@ -27,7 +27,7 @@
 | 文件 | 变更与恢复 |
 | :--- | :--- |
 | `models.json` | 有差异时原子替换，权限 `0600`。原文件备份为 `models.json.preset-bak`，不是多版本归档 |
-| `settings.json` | 写入 `defaultProvider`、`defaultModel`，补齐缺失的推理档位和压缩预留值。其他偏好保留 |
+| `settings.json` | 写入 `defaultProvider`、`defaultModel`，补齐缺失的推理档位，清理与旧模板完全一致的预留项。其他偏好保留 |
 
 要回退，请退出 Pi，核对并恢复备份，同时把默认服务商和模型改回有效组合。重复应用相同配置不会重写未变更的文件。
 
@@ -53,17 +53,25 @@
 
 ## 自动压缩
 
-推理和可见回答共享输出预算。模板用 `compaction.modelOverrides` 为每个模型留出回答和安全余量，不改变全局自动压缩开关。
+这里的模板是仓库里的配置样例，不是给模型的提示词。[`templates/models.json`](../templates/models.json) 声明模型的窗口与输出上限；[`templates/settings.json`](../templates/settings.json) 提供默认模型和推理档位。应用后，Pi 读的是用户目录里的同名文件，更新仓库不会直接改写它们。
 
-| 模型组 | 上下文窗口 | 最大输出 | `reserveTokens` | 预计触发点 |
+Blackhole 0.6.2 根据 Pi 声明的窗口计算压缩点。以下是上游 `autoCompactThreshold` 在默认曲线下的结果。Memory 开关不影响曲线，预设不再额外设置固定阈值、比例或预留量。
+
+| 模型 | 声明窗口 | 最大输出 | Blackhole 预计触发 | 占窗口比例 |
 | :--- | ---: | ---: | ---: | ---: |
-| GPT | 872k | 128k | 232,000 | 640k |
-| Claude | 1M | 128k | 250,000 | 750k |
-| DeepSeek | 1M | 384k | 470,000 | 530k |
+| GPT-6.3 Astra | 872,000 | 128,000 | 407,536 | 46.74% |
+| GPT-6.2 Sol、GPT-6.1 Terra | 500,000 | 128,000 | 304,632 | 60.93% |
+| GPT-6 Luna | 272,000 | 128,000 | 189,377 | 69.62% |
+| Claude Fable 5.2、Opus 5.6、Sonnet 5.6、Haiku 5.5 | 1,000,000 | 128,000 | 418,530 | 41.85% |
+| DeepSeek Flash | 1,000,000 | 384,000 | 418,530 | 41.85% |
 
-触发点为窗口减去预留量。例如 GPT 在约 640k 输入时触发。一次大工具结果可能直接越过阈值，服务端也可能限制输出。压缩后切换模型前先看[原生压缩的限制](extensions.md#压缩与切换模型)。
+触发检查发生在工作轮次边界，不是到某个 token 一定立即执行。最大输出也不代表每一轮都有这么多剩余空间。详见[压缩与记忆](extensions.md#压缩与切换模型)。
 
-模型级设置优先于全局设置。自定义预留量和 `keepRecentTokens` 会保留；只有与[旧默认对象](../src/models-template.ts)完全一致的条目会迁移。例如 GPT 的 `180000` 改为 `232000`，DeepSeek Flash 的 `500000` 改为 `470000`，退役 ID 的旧默认项会被移除。
+**从四个 GPT 都为 872k 的模板升级**：如果要保留自定义服务商和字段，只需在个人 `models.json` 的 `providers.openai-proxy.models` 中，按模型 ID 修改 Sol、Terra、Luna 的 `contextWindow`，然后重启。不要改 `cost.tiers[].inputTokensAbove`，那是计价阶梯。
+
+**旧用户**：在默认包中执行 `/pi-preset context`，检查并分别确认旧设置的清理，重启 Pi。它不碰 `models.json`，不改变全局压缩开关，只移除与已知旧版完全相同的模型级预留对象。手动设置的相同值也无法区分，请检查预览。含其他键的对象和自定义值保留。Blackhole 只从精确匹配的旧版配置中去除 `compactAfterRatio: 1`，不自动变更记忆模型；自行配置过其他字段时，检查 `compactAfterTokens`（固定阈值优先）、比例、项目设置和环境变量。
+
+除 Astra 外，上表窗口与 Pi 1.12.0 的 `openai-codex`、`anthropic` 和 `deepseek` 对应条目一致。代理模板为 Astra 保留 872k；Pi 内置 Codex 的 Astra 是 272k。这些值不是对代理上限的探测。`reserveTokens` 仅决定 Pi 自身何时尝试压缩，不占用 token。旧 GPT 模板设置的 232,000 已移除，Pi 原生默认值是 16,384。
 
 ## 连接排错
 
@@ -80,6 +88,8 @@
 OpenAI 配置使用 `supportsAdditionalTools`、`supportsToolSearch`、`supportsOpenAIGrammarTools` 和 `supportsExplicitPromptCacheMode`，分别处理追加工具、工具搜索、语法约束工具和显式缓存参数。
 
 OpenAI 和 Anthropic 都启用 `supportsMidConvoSystemMessages` 和 `supportsMidConvoEffort`，尽量避免改写已缓存前缀。Anthropic 另启用 `supportsMidConvoToolChanges`、`supportsEagerToolInputStreaming`。只有服务明确拒绝某项时，才把对应开关改为 `false` 后重试。
+
+Pi 1.12.0 在本项目 Astra 模板下，`PI_CACHE_RETENTION=long` 实测发出 `prompt_cache_options: {"ttl":"30m"}`；旧接口的 `prompt_cache_retention: "24h"` 并不适用于该配置。代理可能改变参数，不能据此承诺命中时间。[OpenAI 的缓存机制](https://developers.openai.com/api/docs/guides/prompt-caching)还区分 30m 和 12h；长档写入更贵，Pi 的 `long` 在这里不是 12h 开关。30m 档命中后，已复用部分的缓存读计费资格从本次读取起至少再延续 30 分钟；不等于强制物理命中。GPT-6 不提供 1h 档，预设不模拟 Claude 保活。缓存复用相同前缀，不会释放上下文空间。
 
 Claude 模板声明短缓存 300 秒、长缓存 3600 秒。DeepSeek 模板没有声明缓存寿命，不参与[空闲刷新](extensions.md#空闲缓存刷新)。实际参数、价格和分段阈值以[模板源码](../templates/models.json)及服务账单为准。
 

@@ -58,7 +58,7 @@
             "text",
             "image"
           ],
-          "contextWindow": 872000,
+          "contextWindow": 500000,
           "maxTokens": 128000,
           "cost": {
             "input": 2,
@@ -93,7 +93,7 @@
             "text",
             "image"
           ],
-          "contextWindow": 872000,
+          "contextWindow": 500000,
           "maxTokens": 128000,
           "cost": {
             "input": 1,
@@ -128,7 +128,7 @@
             "text",
             "image"
           ],
-          "contextWindow": 872000,
+          "contextWindow": 272000,
           "maxTokens": 128000,
           "cost": {
             "input": 0.1,

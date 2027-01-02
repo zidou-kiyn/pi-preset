@@ -2,7 +2,7 @@
  * Decision logic for extensions/cache-retention.ts, kept pure for tests.
  *
  * pi selects prompt-cache retention only through the PI_CACHE_RETENTION env
- * var ("long" = 1h Anthropic TTL / 24h OpenAI Responses). An explicit,
+ * var ("long" = 1h Anthropic TTL; OpenAI Responses depends on model compatibility). An explicit,
  * non-empty value always wins over the preset default.
  */
 

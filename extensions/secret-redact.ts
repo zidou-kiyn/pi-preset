@@ -146,13 +146,15 @@ export default function secretRedactExtension(pi: ExtensionAPI): void {
 	const apply = (choice: string): Notice | undefined => {
 		const m = messages();
 		if (choice === "enabled") {
-			settings = { ...settings, enabled: !settings.enabled };
-			writeSettings(settings);
+			const next = { ...settings, enabled: !settings.enabled };
+			writeSettings(next);
+			settings = next;
 			return { text: m.savedEnabled(settings.enabled), type: settings.enabled ? "success" : "warning" };
 		}
 		if (choice === "named") {
-			settings = { ...settings, named: !settings.named };
-			writeSettings(settings);
+			const next = { ...settings, named: !settings.named };
+			writeSettings(next);
+			settings = next;
 			return { text: m.savedNamed(settings.named), type: "info" };
 		}
 		if (choice === "reload") return { text: m.reloaded(knownValues(true).length), type: "success" };

@@ -17,9 +17,10 @@
  * there before it is rewritten. planMigration() is read-only.
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { copyPrivateBackup } from "./backup.ts";
 import { isPlainObject, type JsonObject, readJsonObject, writeJsonObjectAtomic } from "./json-merge.ts";
 import { BUNDLED_SKILLS } from "./manifest.ts";
 import { getAgentDir, getLegacySkillRoots, getSettingsPath, getUserExtensionsDir } from "./paths.ts";
@@ -44,6 +45,10 @@ export function skillLockPaths(): string[] {
 	const paths = [join(homedir(), ".agents", ".skill-lock.json")];
 	if (process.env.XDG_STATE_HOME) paths.unshift(join(process.env.XDG_STATE_HOME, "skills", ".skill-lock.json"));
 	return paths;
+}
+
+function isLegacySkillEntry(entry: unknown): boolean {
+	return isPlainObject(entry) && entry.source === "mattpocock/skills";
 }
 
 export function planMigration(now = new Date()): MigrationPlan {
@@ -78,10 +83,7 @@ export function planMigration(now = new Date()): MigrationPlan {
 		if (!existsSync(lockPath)) continue;
 		const skills = readJsonObject(lockPath).data.skills;
 		if (!isPlainObject(skills)) continue;
-		const names = BUNDLED_SKILLS.filter((name) => {
-			const entry = skills[name];
-			return isPlainObject(entry) && entry.source === "mattpocock/skills";
-		});
+		const names = BUNDLED_SKILLS.filter((name) => isLegacySkillEntry(skills[name]));
 		if (names.length > 0) plan.locks.push({ path: lockPath, names });
 	}
 
@@ -122,7 +124,7 @@ function backupTarget(plan: MigrationPlan, path: string): string {
 function backupCopy(plan: MigrationPlan, path: string): void {
 	const target = backupTarget(plan, path);
 	mkdirSync(dirname(target), { recursive: true });
-	writeFileSync(target, readFileSync(path));
+	copyPrivateBackup(path, target);
 }
 
 /** Apply a plan from planMigration(). Returns the backup directory. */
@@ -152,11 +154,16 @@ export function applyMigration(plan: MigrationPlan): string {
 	}
 
 	for (const lock of plan.locks) {
-		backupCopy(plan, lock.path);
+		// A skill may have been reinstalled from another source during confirmation.
 		const data = readJsonObject(lock.path).data;
-		const skills = isPlainObject(data.skills) ? { ...data.skills } : {};
-		for (const name of lock.names) delete skills[name];
-		writeJsonObjectAtomic(lock.path, { ...data, skills });
+		const skills = data.skills;
+		if (!isPlainObject(skills)) continue;
+		const names = lock.names.filter((name) => isLegacySkillEntry(skills[name]));
+		if (names.length === 0) continue;
+
+		backupCopy(plan, lock.path);
+		for (const name of names) delete skills[name];
+		writeJsonObjectAtomic(lock.path, data);
 	}
 
 	return plan.backupDir;

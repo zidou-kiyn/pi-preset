@@ -1,61 +1,30 @@
-# 管理技能库
+# 技能加载与迁移
 
-[pi-preset](../README.md)　/　[开发技能速查](skills-zh.md) · [启用范围](#启用范围) · [安装与导入](#安装与导入)
+[pi-preset](../README.md)　/　[开发技能速查](skills-zh.md) · [沿用个人技能](#沿用个人技能)
 
-**启用**决定技能在哪里可用，**调用**才是让模型按这套方法工作。输入 `/skills` 搜索已安装的技能，查看 `SKILL.md`、切换范围或关闭。选择分组标题可以批量操作。
-
-## 默认有哪些技能
-
-| 类别 | 数量 | 可用方式 |
-| :--- | ---: | :--- |
-| 模型可发现 | 5 | `git-conventions`、`diagnosing-bugs`、`tdd`、`codebase-design`、`pr`，模型按任务判断是否使用 |
-| 仅用户调用 | 16 | 默认提供斜杠命令，例如 `/skill:grill-me`；不放入系统提示供模型自动选择 |
-| 其他内置技能 | 7 | 需要时在菜单中启用；部分也会作为关联资料读取 |
-
-默认值只应用一次，手动关闭后不会在每次启动时重开。标注 `disable-model-invocation: true` 的技能不会因改成全局启用而变为自动匹配项。
-
-## 启用范围
-
-以下命令在 Pi 内分别输入。例如，想临时试用审查技能，可先启用，再输入 `/skill:code-review` 并说明审查范围。
+默认包通过 [package.json](../package.json) 的 `pi.skills` 声明技能目录。Pi 原生提供 `/skill:名称` 命令。输入 `/skill:` 查看候选，例如：
 
 ```text
-/skills list
-/skills enable code-review session
-/skills off code-review
+/skill:code-review 检查当前改动是否改变了公开接口，只报告问题。
 ```
 
-| 范围 | 有效期 | 保存位置（相对 `~/.pi/agent/pi-preset/`） |
-| :--- | :--- | :--- |
-| `session` | 当前 Pi 进程，`/new` 后仍有效，退出清除 | `skills-session-<pid>.json` |
-| `project` | 从当前目录启动的会话，不向项目写文件 | `skills-state.json`，按目录记录 |
-| `always` | 所有会话 | `skills-state.json` |
+Pi 按每份 `SKILL.md` 文件开头的元数据（frontmatter）决定是否向模型列出技能。当前 27 项中，11 项可自动发现，16 项仅供手动调用；全部都能用命令指定。数量和发现设置可能随上游快照更新。
 
-菜单修改后空闲时会重新加载；若正在执行任务，结束后再用 `/reload`。状态栏 `⬢ n` 只统计会话级技能，星号表示有变更等待加载。**重新加载会结束后台任务。**
+## 更新来源
 
-## 安装与导入
+当前版本使用 Matt 仓库中 engineering 和 productivity 的固定快照，保留正文和配套资料。维护者检查更新后随预设发布，不会在每次启动时下载或执行新指令。`node scripts/upstream-watch.mjs --online --source mattpocock` 只检查差异。
 
-| 来源 | 位置 | 更新方式 |
-| :--- | :--- | :--- |
-| 内置 | `skills-store/<group>/<name>/` | 随预设更新 |
-| 本地安装、导入或创建 | `~/.pi/agent/pi-preset/skills/<name>/` | 菜单手动检查和安装更新 |
+若已独立安装 `git:github.com/mattpocock/skills`，请在 `pi config` 中检查并停用重复的技能来源。仅停用 `extensions/matt-skills.ts` 不会移除包内技能。
 
-**同名时本地版本优先。** 内置组先显示，之后是按来源仓库分组的技能和 `local`。机器专用流程即使没有地址也可能泄露环境信息，请保存在私有仓库中。
+## 沿用个人技能
 
-1. 输入 `/skills install <source>`。来源可为 `owner/repo`、`owner/repo@skill`、GitHub 子目录链接、Git URL 或本地目录。
-2. 仓库会浅克隆到临时目录。多项候选时选择需要的技能，检查说明和脚本后再启用。安装只复制目录，不代表信任其中的操作。
-3. 安装记录 `.pi-preset-source.json` 保存来源、路径和提交。检查更新时用 `git ls-remote` 对比，不在启动时自动检查。
+升级不会删除旧目录 `~/.pi/agent/pi-preset/skills/` 下的个人文件，也不会按旧启用记录加载它们。先检查来源和脚本，再任选一种方式：
 
-首次打开菜单时，如 `~/.pi/agent/skills` 或 `~/.agents/skills` 有技能，可以选择导入。原件移至 `~/.pi/agent/pi-preset/skills-import-backup/<stamp>/`。拒绝后不会反复提示，仍可从菜单导入。
+- 临时使用：在终端运行 `pi --skill ~/.pi/agent/pi-preset/skills/名称/SKILL.md`，把“名称”换成实际目录名。
+- 长期使用：将所需的完整技能目录复制到个人路径 `~/.pi/agent/skills/` 或项目路径 `.pi/skills/`，保留配套文件。也可以在 Pi 的 `settings.json` 中通过 `skills` 数组指定路径。
 
-## 模型可以管理什么
+重新启动 Pi，输入 `/skill:` 核对命令。遇到重名时检查个人、项目和 `~/.agents/skills/` 等来源，避免重复加载。
 
-`skills` 工具支持 `list` 列表、`enable` 启用、`install` 安装和 `create` 校验并写入本地技能。工具启用默认选 `session`，不会降低已有范围；安装必须逐项获得用户确认。工具本身不能重载 Pi，变更后按需运行 `/reload`。
+## 关联资料
 
-<details>
-<summary>加载机制与源码</summary>
-
-[入口](../extensions/skills-store.ts) 只通过 `resources_discover` 暴露启用项，`package.json` 中的 `pi.skills` 保持为空。目录与校验、范围、安装和导入分别由 [catalog.ts](../src/skills-store/catalog.ts)、[state.ts](../src/skills-store/state.ts)、[install.ts](../src/skills-store/install.ts) 和 [import.ts](../src/skills-store/import.ts) 负责。
-
-上游要求调用 Skill 工具时，按步骤读取同级技能的 `SKILL.md`。[关联资料加载器](../src/skills-store/use.ts) 为 `grill-me` 提供 `grilling`；为 `grill-with-docs`、`wayfinder`、`triage`、`improve-codebase-architecture` 同时提供 `grilling` 和 `domain-modeling`。这不会改变启用范围，本地替代品也不会被注入内置指令。
-
-</details>
+[matt-skills.ts](../extensions/matt-skills.ts) 只在调用相应的内置命令时适配上游的 `Skill tool` 引用。例如，`grill-me` 会用到 `grilling`。已提供的资料不必重复读取；其他引用按步骤读取同级目录的 `../<名称>/SKILL.md`。

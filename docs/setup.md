@@ -4,6 +4,12 @@
 
 第一次用，完成安装和同步即可。已有 0.x 工作区请先看[迁移步骤](release-1.0.0.md#从-0x-迁移)，不要直接更新。
 
+## 运行模式与默认包
+
+`pi` 启动交互终端，`pi -p`（Print）输出一次结果，`pi --mode rpc`（RPC）供程序通过 JSON 与 Pi 通信。三者都是 Pi 本体的运行模式，切换模式不会停用已安装的包。直接用来源字符串安装 pi-preset 即加载默认包。只想临时停用 MCP 时，运行 `pi --no-mcp`。
+
+**从旧版 Lean 迁移。** 删除启动脚本中用于加载旧入口的 `-ne -e …/profiles/lean.ts` 参数。若用过包级过滤，先备份 `settings.json`，将 `packages` 中 pi-preset 的过滤对象替换为原 `source` 的字符串值，保留其他包和设置，再重启 Pi。自定义过滤规则请先核对；例如 `"skills": []` 会屏蔽包内技能。
+
 ## 首次安装
 
 准备好 Git 和 [Pi](https://pi.dev)。项目测试使用 Pi 1.12.0，该版本需要 Node.js 22.19.0 或更高版本。下面的 shell 命令在终端运行，斜杠命令在 Pi 内输入。
@@ -20,8 +26,16 @@ pi install git:github.com/zidou-kiyn/pi-preset
 | 同步预设 | 首次安装、更新或移动安装目录后 | 预览插件、终端和浏览器配置差异 |
 | 替换模型配置 | 想改用[内置模板](models.md) | 整体替换 `models.json`，另选默认模型 |
 | 字体配置 | 状态栏图标显示为方框 | 向当前模型发送[字体配置请求](#字体) |
-| 语言 | 切换预设界面和默认 Git 文案 | 也可输入 `/pi-preset language zh`、`/pi-preset language en` 或 `/pi-preset language auto` |
+| 语言 | 切换预设界面语言 | 也可输入 `/pi-preset language zh`、`/pi-preset language en` 或 `/pi-preset language auto` |
 | 环境健康检查 | 重启后验证 | `/pi-preset health` 只检查本地依赖、工具和配置文件，不读取凭据、不联网 |
+
+### 可单独选择的配置
+
+下面三项不是普通同步的一部分。默认包中输入命令、预览并确认，再重启 Pi。没有确认界面时只显示计划；改写已有文件时保留最近一份 `.preset-bak`。
+
+- `/pi-preset context`：[清理旧压缩预留](models.md#自动压缩)，不替换模型配置。
+- `/pi-preset memory`：[启用 Blackhole 后台记忆](extensions.md#压缩与切换模型)，需要 Luna 和 Sol，可能增加费用。
+- `/pi-preset search`：[默认搜索使用 openai-proxy 的 Luna](extensions.md#联网检索)，仅适合代理支持托管搜索的环境。
 
 ## 同步会改什么
 
@@ -50,6 +64,8 @@ Chrome 通过本地 [启动脚本](../scripts/chrome-devtools.mjs) 的绝对路�
 
 ### 插件去留与恢复
 
+升级默认包前，用 `pi list` 核对全局和项目安装。对照[内置组件](extensions.md#内置组件)，备份后只保留一个同名插件来源。另检查旧的 `pi-web-search` 和 `pi-better-compaction`，分别由 `pi-web-access` 和 `pi-blackhole` 替代，不要并行启用。
+
 **勾选表示保留。** 独立安装的插件默认勾选。重复提供同一工具的插件会单列原因，需要确认。清单本身不写文件，下一步计划中的 `- remove` 才是待移除项。
 
 - 同一来源的不同版本或对象写法按包身份合并。预设不会移除自身，也不会把刚加入的插件当成你取消勾选的项。
@@ -67,7 +83,21 @@ Chrome 通过本地 [启动脚本](../scripts/chrome-devtools.mjs) 的绝对路�
 pi update git:github.com/zidou-kiyn/pi-preset
 ```
 
-重启 Pi，查看 `/pi-preset` 的版本和同步状态。有差异时按需同步，最后运行 `/pi-preset health`。仅重新加载扩展可以用 `/reload`，但会结束后台任务，且不能替代配置变更后的重启。
+重启 Pi，查看 `/pi-preset` 的版本和同步状态。有差异时按需同步，最后运行 `/pi-preset health`。仅重新加载扩展可以用 `/reload`，但不能替代配置变更后的重启。
+
+## Windows 命令行
+
+即使从 PowerShell 窗口启动，Pi 1.12 默认也向模型提供 `bash`，并优先查找 Git for Windows 的 Git Bash。`powershell` 是另一个可选工具。预设不覆盖个人工具选择，不需要为此添加系统提示。
+
+如果以前手动启用了 PowerShell，检查用户和项目的 `settings.json`。希望恢复默认 Bash 并保留其他默认工具时，可使用 `"defaultTools": ["+bash", "-powershell"]`。已有自定义列表时只调整对应两项，保留其他限制。`!printf '%s\\n' "$BASH_VERSION"` 可检查 Bash 版本；`!` 始终走 Bash，不能证明模型的工具列表中没有 PowerShell。
+
+显式配置的 `shellPath` 优先于自动查找；它选择 Bash 的可执行文件，不决定模型可以使用哪些工具。如果 Git 安装在非标准目录，可将以下字段合入 Pi 的 `settings.json`，按实际位置修改并重启：
+
+```json
+{
+  "shellPath": "D:\\Programs\\Git\\bin\\bash.exe"
+}
+```
 
 ## 字体
 
@@ -79,27 +109,24 @@ pi update git:github.com/zidou-kiyn/pi-preset
 
 ## 环境变量
 
-启动 Pi 前在终端设置。语言优先级为环境变量 → 面板选择 → 系统语言。预设语言不改变 Pi 原生界面或第三方扩展。
+启动 Pi 前在终端设置。预设界面语言优先使用环境变量，其次是面板选择，默认 `auto` 随系统区域设置（中文环境显示中文，其他环境显示英文）。不改变 Pi 原生界面、第三方扩展或[回复与 Git 文案偏好](agent-guidance.md#配置个人与项目偏好)。
 
 | 变量 | 默认值 | 用途 |
 | :--- | :--- | :--- |
 | `PI_PRESET_LANG` | 跟随设置 | `zh` 或 `en`，覆盖菜单选择 |
 | `PI_PRESET_FOOTER_LABELS` | 关闭 | `1` 显示状态栏文字标签 |
-| `PI_PRESET_EDIT_LINES` | `16` | 折叠时的编辑行数；`off` 取消限制 |
-| `PI_PRESET_BG_CHECK` | `300` 秒 | 未指定预计时长时的首次进度检查；`off` 停用 |
-| `PI_PRESET_WORKING_STYLE` | 开启 | `off` 关闭协作与 Git 文案语言提示 |
+| `PI_PRESET_EDIT_LINES` | `6` | 折叠时的编辑行数；`off` 取消限制 |
 | `PI_PRESET_SECRET_REDACT` | 按本地设置 | `off` 对本进程关闭[工具输出脱敏](extensions.md#工具输出脱敏) |
 | `PI_CACHE_RETENTION` | `long` | 请求较长的提示缓存保留时间 |
 | `PI_PRESET_KEEPWARM` | 开启 | `off` 关闭空闲刷新，避免额外请求 |
 | `PI_PRESET_KEEPWARM_MAX_IDLE` | 不限 | 最长空闲刷新时间，例如 `3h` |
-| `PI_PRESET_KEEPWARM_MAX_WARMS` | `7` | 连续空闲时的刷新次数上限；`off` 表示不限次数 |
+| `PI_PRESET_KEEPWARM_MAX_WARMS` | `3` | 连续空闲时的刷新次数上限；`off` 表示不限次数 |
 
 ## 常见问题
 
 | 现象 | 先检查 |
 | :--- | :--- |
-| 启动时报工具名冲突 | 用 `pi list` 对照[内置组件](../vendor/UPSTREAM.json)，备份后仅移除确认重复的独立安装 |
-| 同名技能覆盖了内置版本 | 检查 `~/.agents/skills` 和 Pi 的 `skills/`，特别是 `grill-me`、`grilling`；可用 [技能库导入](skills-store.md#安装与导入) 统一管理 |
-| FFF 原生库标有 `!` | 检查是否漏装当前平台的可选依赖，尤其是跨平台复制的安装目录 |
+| 启动时报工具名冲突 | 用 `pi list` 对照[内置组件](extensions.md#内置组件)，备份后仅移除确认重复的独立安装 |
+| 升级后缺少技能或出现重名 | 检查[旧包过滤配置](#运行模式与默认包)和[个人技能路径](skills-store.md#沿用个人技能)，确保同名技能只加载一份 |
 | 本地检查通过，浏览器仍不可用 | 打开 `/mcp` 检查服务是否启用，再实际打开测试页；健康检查不会启动 Chrome |
 | 模型无法连接 | 检查[地址、环境变量和兼容参数](models.md#连接排错)，不要把密钥贴进对话 |

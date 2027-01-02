@@ -8,6 +8,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { estimateCost } from "./usage.mjs";
 import { writeFixtureEnv } from "./tasks.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -128,7 +129,6 @@ function runSession(task, config, dir) {
   });
 }
 
-const RATES = { input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8 };
 const task = TASKS[taskId];
 fs.mkdirSync(path.join(ROOT, "results"), { recursive: true });
 for (let rep = 0; rep < reps; rep++) for (const config of configs) {
@@ -136,8 +136,7 @@ for (let rep = 0; rep < reps; rep++) for (const config of configs) {
   const dir = prepare(name);
   console.log(`[start] ${name}`);
   const r = await runSession(task, config, dir);
-  const u = r.usage;
-  const cost = (u.input * RATES.input + u.output * RATES.output + u.cacheRead * RATES.cacheRead + (u.cacheWrite - u.cacheWrite1h) * RATES.cacheWrite5m + u.cacheWrite1h * RATES.cacheWrite1h) / 1e6;
+  const cost = estimateCost(r.usage);
   const check = task.check(dir);
   const result = { name, task: taskId, config, rep, wallMs: r.wallMs, turns: r.turns, cost, askedViaTool: r.toolCalls.filter((c) => c.name === "ask_user_question").length, dialogs: r.dialogs, textRounds: r.textRounds, toolCalls: r.toolCalls, check, finalText: r.texts.at(-1) ?? "" };
   fs.writeFileSync(path.join(ROOT, "results", `${name}.json`), JSON.stringify(result, null, 2));

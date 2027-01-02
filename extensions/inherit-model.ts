@@ -27,24 +27,43 @@ interface Saved {
 	thinking: ThinkingLevel;
 }
 
-const KEY = "__pi_preset_inherit_model__";
-const store = globalThis as typeof globalThis & { [KEY]?: Saved };
+const KEY = Symbol.for("pi-preset.inherit-model.pending");
+interface Transfers {
+	files: Map<string, Saved>;
+	anonymous: number;
+	single?: Saved;
+}
+const store = globalThis as typeof globalThis & { [KEY]?: Transfers };
+const pending: Transfers = store[KEY] ??= { files: new Map(), anonymous: 0 };
 
 export default function inheritModel(pi: ExtensionAPI): void {
 	pi.on("session_shutdown", async (event, ctx) => {
-		if (event.reason !== "new" || !ctx.model) return;
-		store[KEY] = {
+		if (event.reason !== "new") return;
+		const file = event.targetSessionFile;
+		const saved = ctx.model && {
 			provider: ctx.model.provider,
 			id: ctx.model.id,
 			thinking: pi.getThinkingLevel(),
 		};
+		if (file) {
+			if (saved) pending.files.set(file, saved);
+			return;
+		}
+		// The SDK cannot pair overlapping in-memory replacements. Discard the
+		// entire ambiguous batch, even if more replacements start as it drains.
+		pending.single = ++pending.anonymous === 1 ? saved : undefined;
 	});
 
 	pi.on("session_start", async (event, ctx) => {
 		if (event.reason !== "new") return;
-		const saved = store[KEY];
+		const file = ctx.sessionManager.getSessionFile();
+		const saved = file ? pending.files.get(file) : pending.single;
+		if (file) pending.files.delete(file);
+		else {
+			pending.anonymous = Math.max(0, pending.anonymous - 1);
+			pending.single = undefined;
+		}
 		if (!saved) return;
-		delete store[KEY]; // consume once; never let a stale value leak into a later /new
 
 		const model = ctx.modelRegistry.find(saved.provider, saved.id);
 		if (!model) return;

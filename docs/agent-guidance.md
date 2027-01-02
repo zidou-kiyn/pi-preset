@@ -1,21 +1,32 @@
 # 编程助手指令的设计依据
 
-[pi-preset](../README.md)　/　[开发指南](development.md) · [技能库](skills-store.md) · [行为评测](../bench/README.md)
+[pi-preset](../README.md)　/　[开发指南](development.md) · [技能加载与迁移](skills-store.md) · [行为评测](../bench/README.md)
 
-本文记录设计取舍，不注入模型上下文。**跨项目原则写进协作提示，具体流程交给技能，权限判断由工具和本地策略执行。**
+本文是配置建议，不会注入模型上下文。预设不提供全局 Git 规范，也不会根据界面语言指定回复或提交文案的语言。
+
+## 配置个人与项目偏好
+
+跨项目通用的回复偏好写在 `~/.pi/agent/AGENTS.md`。团队的提交格式、PR 要求和验证方法写在项目根目录的 `AGENTS.md`。例如：
+
+- 个人：简短问题直接回答。长篇工作报告最后用一两句话说明结果、遗留问题和我需要做的事。
+- 项目：提交标题使用英文，正文解释变更原因；PR 列出实际运行的测试。
+
+这些是可选示例，不是权限控制。需要起草 PR 时，可以显式调用 [`/skill:pr`](../skills-store/mattpocock/pr/SKILL.md)。
+
+写作取舍参考 [Microsoft：重要信息在前](https://learn.microsoft.com/en-us/style-guide/top-10-tips-style-voice) 和 [Google：自然不等于照搬口语](https://developers.google.com/style/tone)。不规定每次回答的段数或格式。
 
 ## 指令应该放在哪里
 
 | 层次 | 负责什么 | 不负责什么 |
 | :--- | :--- | :--- |
-| [协作提示](../src/working-style.ts) | 查证事实、比较方案、解释代价、报告验证结果 | 规定每个项目的目录、框架和测试命令 |
-| [工具说明](../vendor/) | 可用操作、参数边界和结果解释 | 根据一段文字授予权限 |
+| 个人指令 | 回复偏好、通用写作习惯 | 项目专属流程 |
+| [工具说明](extensions.md) | 可用操作、参数边界和结果解释 | 根据一段文字授予权限 |
 | [技能](../skills-store/) | 调试、TDD、方案访谈、PR 等具体流程 | 在每个任务中强制执行所有步骤 |
 | 项目规则 | 本地术语、领域约束和构建方式 | 改写用户在其他项目中的偏好 |
 
-建议先说明结论、风险和需要用户决定的事项，再解释取舍以及什么条件会改变推荐。独立问题集中询问，不为显而易见的操作增加确认。访谈式追问只在用户选择相应流程时启用。
+## 比较不同的任务拆分方式
 
-默认 Git 文案语言由预设提供，PR 正文遵循 [PR 技能](../skills-store/mattpocock/pr/SKILL.md) 的结构。交付物采用项目术语，脱离聊天也能读懂。上游工具说明和技能正文保留在原目录，依赖解析放在[技能加载层](skills-store.md)。
+评估时分别比较：直接完成、只拆步骤、拆步骤后独立审查。保持起点、目标、模型、工具和预算可比，先看需求遗漏、越界修改和回归，再看人工返工、时延与费用。清楚的单点修改不一定值得额外委派。
 
 ## 模型与请求策略
 
@@ -33,7 +44,7 @@
 | 参考 | 选取的做法 | 应用位置 |
 | :--- | :--- | :--- |
 | [OpenCode](https://github.com/anomalyco/opencode/blob/dev/AGENTS.md) | 抽象应表达真实概念，不追求统一的函数长度或层数 | `codebase-design` |
-| [VS Code](https://github.com/microsoft/vscode/blob/main/.github/copilot-instructions.md) | 输入未变时复用有效验证，避免重复启动编译和测试 | `working-style`、`handoff` |
+| [VS Code](https://github.com/microsoft/vscode/blob/main/.github/copilot-instructions.md) | 输入未变时复用有效验证，避免重复启动编译和测试 | 交接记录 |
 | [Rust](https://github.com/rust-lang/rust/blob/main/AGENTS.md) | 先复现目标错误，避免为了通过测试而改写期望值 | `diagnosing-bugs` |
 | [Next.js](https://github.com/vercel/next.js/blob/canary/AGENTS.md) | 区分单元、开发环境与生产构建测试 | 项目测试指南和相关测试选择 |
 | [Zed](https://github.com/zed-industries/zed/blob/main/AGENTS.md) | 框架特有的运行时和测试约束应保留在项目内 | 路径规范，不写入全局提示 |

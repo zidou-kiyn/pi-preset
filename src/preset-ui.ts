@@ -11,24 +11,13 @@ import {
 	Input,
 	type KeybindingsManager,
 	type TUI,
-	truncateToWidth,
 } from "@earendil-works/pi-tui";
-import { wrapPlain } from "./preset-menu.ts";
+import { fit, wrapText } from "./preset-text.ts";
 import { messages } from "./preset-messages.ts";
 
 export interface PresetTheme {
 	fg(color: string, text: string): string;
 	bold(text: string): string;
-}
-
-function fit(text: string, width: number): string {
-	if (width <= 0) return "";
-	return truncateToWidth(text, width, "");
-}
-
-/** Word wrap by display width (Chinese text included) so descriptions stay readable at narrow widths. */
-function wrapText(text: string, width: number): string[] {
-	return wrapPlain(text, width).filter((line) => line !== "");
 }
 
 /** Single-line input whose value is never rendered; for API keys. */

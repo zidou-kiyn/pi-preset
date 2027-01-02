@@ -14,13 +14,8 @@ import { getMcpConfigPath, getSettingsPath } from "./paths.ts";
 /**
  * Extensions that must be present in settings.json `packages[]`.
  *
- * Empty: every extension the preset relies on is vendored under vendor/ and
- * loaded from this package itself (package.json `pi.extensions`), so
- * `pi update` on the preset updates all of them at once. vendor/UPSTREAM.json
- * records where each one came from; scripts/upstream.mjs follows upstream.
- *
- * Kept as a list so a future third-party package can be required again
- * without touching the sync code.
+ * Direct npm dependencies and the pinned Apply Patch source load from this
+ * package. Do not install those extensions into the user's Pi a second time.
  */
 export const REQUIRED_PACKAGES: readonly string[] = [];
 
@@ -70,16 +65,22 @@ export interface SupersededPackage {
 const BUNDLED = (dir: string) => `bundled in pi-preset (vendor/${dir})`;
 
 export const SUPERSEDED_PACKAGES: readonly SupersededPackage[] = [
-	{ source: "npm:pi-patty-bg-tasks", reason: BUNDLED("pi-patty-bg-tasks") },
-	{ source: "npm:pi-workspace-history", reason: BUNDLED("pi-workspace-history") },
-	{ source: "npm:pi-wtf", reason: BUNDLED("pi-workspace-history/wtf") },
-	{ source: "npm:@lll9p/pi-better-compaction", reason: BUNDLED("pi-better-compaction") },
-	{ source: "git:github.com/zidou-kiyn/pi-better-compaction", reason: BUNDLED("pi-better-compaction") },
-	{ source: "npm:@ff-labs/pi-fff", reason: BUNDLED("pi-fff") },
-	{ source: "npm:@juicesharp/rpiv-todo", reason: BUNDLED("rpiv-todo") },
-	{ source: "npm:pi-web-search", reason: BUNDLED("pi-web-search") },
+	...[
+		"@ff-labs/pi-fff",
+		"@juicesharp/rpiv-ask-user-question",
+		"@juicesharp/rpiv-todo",
+		"pi-better-render",
+		"pi-blackhole",
+		"pi-context-view",
+		"pi-subagents",
+		"pi-web-access",
+		"pi-workspace-history",
+		"pi-wtf",
+	].map(name => ({ source: `npm:${name}`, reason: `bundled in pi-preset (npm:${name})` })),
+	{ source: "npm:pi-web-search", reason: "pi-web-access now owns web_search" },
+	{ source: "npm:@lll9p/pi-better-compaction", reason: "pi-blackhole now handles compaction" },
+	{ source: "git:github.com/zidou-kiyn/pi-better-compaction", reason: "pi-blackhole now handles compaction" },
 	{ source: "git:github.com/code-yeongyu/pi-apply-patch", reason: BUNDLED("pi-apply-patch") },
-	{ source: "npm:pi-context-view", reason: BUNDLED("pi-context-view") },
 	{ source: "npm:pi-tool-display", reason: "replaced by the preset's compact-tools extension (both own `edit`)" },
 	{ source: "npm:@narumitw/pi-chrome-devtools", reason: "replaced by the chrome-devtools MCP server in mcp.json" },
 ];

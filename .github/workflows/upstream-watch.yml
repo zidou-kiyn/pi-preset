@@ -1,0 +1,28 @@
+name: Upstream watch
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 2 * * 1,4'
+permissions:
+  contents: read
+concurrency:
+  group: upstream-watch
+  cancel-in-progress: false
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Offline checks (no dependency installation)
+        run: node scripts/upstream-doctor.mjs
+      - name: Publish release and commit signals, never merge upstream code
+        if: ${{ !cancelled() }}
+        env:
+          PI_PRESET_WATCH_GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/upstream-watch.mjs --online --markdown >> "$GITHUB_STEP_SUMMARY"

@@ -40,15 +40,14 @@ function agentDir(name, settings, { preset = false } = {}) {
   }
   fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ ...base, ...settings }, null, 2) + "\n");
   if (preset) {
-    // The installed package tree (git/) and the preset's own state: skills store state so
-    // git-conventions is on by default, mcp.json so the system prompt has its mcp_servers block.
+    // Match the installed package tree and MCP settings.
     const git = path.join(AGENT, "git");
     if (fs.existsSync(git)) fs.symlinkSync(git, path.join(dir, "git"));
     for (const f of ["mcp.json"]) if (fs.existsSync(path.join(AGENT, f))) fs.copyFileSync(path.join(AGENT, f), path.join(dir, f));
     const state = path.join(AGENT, "pi-preset");
     if (fs.existsSync(state)) {
       fs.mkdirSync(path.join(dir, "pi-preset"));
-      for (const f of ["settings.json", "skills-state.json"]) {
+      for (const f of ["settings.json"]) {
         if (fs.existsSync(path.join(state, f))) fs.copyFileSync(path.join(state, f), path.join(dir, "pi-preset", f));
       }
     }

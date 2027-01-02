@@ -14,8 +14,9 @@
 
 import { VERSION, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { checkHealth, healthMenu } from "../src/preset-health.ts";
+import { tune, tuningCommands } from "../src/tuning.ts";
 import { FONT_FAMILY, sendFontInstallPrompt } from "../src/font-prompt.ts";
-import { type Lang, LANGUAGE_CHOICES, type LanguageChoice, langOf, localeLang, readLanguageChoice, writeLanguageChoice } from "../src/i18n.ts";
+import { currentLang, type Lang, LANGUAGE_CHOICES, type LanguageChoice, langOf, localeLang, readLanguageChoice, writeLanguageChoice } from "../src/i18n.ts";
 import { runPresetModelsTemplate } from "../src/models-template-run.ts";
 import { messages } from "../src/pi-preset-messages.ts";
 import { plan, type SyncPlan } from "../src/plan.ts";
@@ -183,11 +184,17 @@ export default function piPresetExtension(pi: ExtensionAPI): void {
 					label: choice,
 				}));
 			}
-			const matches = ["language", "health"].filter((name) => name.startsWith(first ?? ""));
+			const matches = ["language", "health", ...tuningCommands].filter((name) => name.startsWith(first ?? ""));
 			return matches.length ? matches.map((value) => ({ value, label: value })) : null;
 		},
 		handler: async (args, ctx) => {
 			const [sub, value] = args.trim().split(/\s+/).filter(Boolean);
+			const tuning = tuningCommands.find(name => name === sub);
+			if (tuning) {
+				if (value) return ctx.ui.notify(`/pi-preset ${tuning}`, "warning");
+				await tune(tuning, ctx, currentLang() === "zh");
+				return;
+			}
 			if (sub === "health") {
 				const report = checkHealth(pi, VERSION);
 				if (ctx.hasUI) ctx.ui.notify(report.text, report.warning ? "warning" : "info");

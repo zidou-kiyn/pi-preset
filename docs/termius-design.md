@@ -86,9 +86,17 @@ flowchart TD
 
 入口在 [extensions/termius.ts](../extensions/termius.ts)，策略和界面模块位于 [src/termius/](../src/termius)，Python 服务基于 [MiaM1ku/termius-mcp](https://github.com/MiaM1ku/termius-mcp) 维护。
 
+[维护记录](../vendor/UPSTREAM.json) 中，`customVersion` 是预设定制版的独立版本，不改写 Python 包版本。`version`、`commit`、`license` 标识实际合入的上游快照；本地摘要和合并以它为准。`reviewed.version`、`reviewed.commit` 标识已完整审阅并作出决定的上游稳定版及其完整提交 SHA。
+
+运行 `npm run upstream:watch -- --online --source termius-mcp` 查看审阅游标之后的变化。巡检不会自动推进游标。确认整段变更均有结论后，才可经授权更新游标；若全部跳过，在 `localChanges` 记录原因，不改合入基线或定制版本。发现新版本或许可变化不代表已完成评审。
+
+定制版 1.0.0 基于上游 3.2.0。已审阅[直至 3.4.0 的 13 个提交](https://github.com/MiaM1ku/termius-mcp/compare/5d759a2a552fa7acc09f52ee19530eaaef6a950f...edd6b5627dff98990bd4840d49ab15a9583d02b1)，不合入这批代码。3.4.0 发布许可已变更；云端写入、双向同步及可由调用方关闭的主机校验也不适合作为本地默认策略。保留本地密钥固定、人工确认和只拉取策略。
+
+独立待验证事项（不代表本轮已修复）：父组缺失或循环引用时，`sort_groups` 可能无法结束；v5 内容展开后，字段处理需要排查重复解密。用合成数据分别验证，不需要真实账户。
+
 | 职责 | 文件 |
 | :--- | :--- |
-| 安装、配置与代理 | `install.ts` · `config.ts` · `proxy.ts` |
+| 安装、登录、配置与代理 | `install.ts` · `sign-in.ts` · `config.ts` · `proxy.ts` |
 | 主机身份与会话状态 | `host-index.ts` · `host-keys.ts` · `session-state.ts` |
 | 分类、审批与本地防护 | `approval.ts` · `levels.ts` · `gate.ts` · `guard.ts` |
 | 主机选择与批量编辑 | `hosts-menu.ts` · `host-list.ts` |

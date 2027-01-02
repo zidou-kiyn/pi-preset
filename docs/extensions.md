@@ -1,43 +1,49 @@
 # 工具、会话与状态栏
 
-[pi-preset](../README.md)　/　[后台任务](#后台任务) · [历史](#工作区历史) · [状态栏](#读懂状态栏) · [脱敏](#工具输出脱敏) · [组件](#内置组件)
+[pi-preset](../README.md)　/　[工具](#工具选择) · [历史](#工作区历史) · [状态栏](#读懂状态栏) · [脱敏](#工具输出脱敏) · [组件](#内置组件)
 
-斜杠命令由你在 Pi 里输入。`ffgrep`、`jobs` 等工具由模型调用，不是终端命令。MCP 服务通过 [codemode](mcp.md#工具调用方式) 使用。
+斜杠命令由你在 Pi 里输入。下表工具由模型按需调用。MCP 服务通过 [codemode](mcp.md#工具调用方式) 使用。
 
-## 从问题找到代码
+## 工具选择
 
 | 目标 | 工具 | 选择方法 |
 | :--- | :--- | :--- |
-| 找文件 | `fffind` | 按路径模糊匹配或使用 glob，优先考虑常用和最近访问的文件 |
-| 找内容 | `ffgrep` | 搜文本或正则；找符号声明时优先用 `definitions_only` |
-| 查资料 | `web_search` | 依赖可用的服务与模型，别把私有代码或凭据当作查询词 |
-| 改文件 | `edit` · `apply_patch` | 折叠的 `edit` 默认显示前 16 行，按 <kbd>Ctrl</kbd> + <kbd>O</kbd> 查看完整差异 |
-| 拆任务 | `todo` | 记录状态、依赖和负责人。预设不额外催办，也没有独立点选提问框 |
+| 找文件、搜代码 | `fffind` · `ffgrep` | FFF 分别按路径和内容查找 |
+| 澄清具体选择 | `ask_user_question` | TUI 和支持对话框的 RPC 客户端可接收选择题；无界面的打印模式不声明此工具 |
+| 追踪任务 | `todo` | 建立待办、依赖和进度；不会启动子代理 |
+| 查公开资料 | `web_search` · `fetch_content` | 搜索来源，再读取指定网址 |
+| 改文件 | `edit` · `apply_patch` | 两种工具的调用和结果区各默认最多 6 行（含展开提示），错误结果不折叠，按 <kbd>Ctrl</kbd> + <kbd>O</kbd> 查看完整差异 |
 
-## 后台任务
+在兼容的 GPT 模型上，`apply_patch` 替代 `edit` 和 `write`，不再同时提供三套编辑方式。`compact-tools` 只装饰现有渲染器，不替换工具，不压缩送给模型的工具结果。
 
-例如，告诉 Pi：「在后台跑完整测试，失败时给我第一个失败用例和日志位置。期间继续检查文档。」
+## 联网检索
 
-| 需要的反馈 | 使用方式 |
-| :--- | :--- |
-| 先等结果，太久再转后台 | `bash` 默认等待 120 秒。用 `/bg` 或 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> 提前转后台 |
-| 结束时通知一次 | `bash_bg` 或 `bash` 的 `run_in_background: true` |
-| 每次发生事件都提醒 | `monitor` 逐行读取标准输出或逐帧读取 WebSocket，适合日志和状态变化 |
-| 看进度、搜索日志、等待或停止 | `/bg-list` 查看任务；模型可用 `jobs` 的 `list`、`output`、`search`、`attach`、`kill` |
-| 单独调查问题 | `agent_bg` 默认带父会话上下文；`context: "fresh"` 不带父会话摘录，但不隔离文件权限 |
+`pi-web-access` 取代 `pi-web-search`。用 `web_search` 查公开资料，`fetch_content` 读网页；要操作登录后的页面、检查 DOM 或网络请求，改用 [Chrome DevTools MCP](mcp.md)。Pi 的 `tool_search` 只发现工具。
 
-**超时转后台不等于终止。** 前台按 Esc 可取消。结束会话或执行 `/reload` 会终止后台任务。
+在本项目 Astra 模板下，首轮仅声明 `web_enable`，调用后才追加 `web_search`、`fetch_content`、`source_check`、`get_search_content`。启用本身不搜索。不能中途追加工具的模型可能首轮就看到这四项。它能读网页、提取 PDF、检查来源并复用结果；视频理解等还依赖对应模型或服务。不要假定会沿用所有模型的原生联网能力，尤其是 Claude 的托管搜索。
 
-超过 `expected_seconds` 时，模型会收到耗时、上次输出时间和日志末尾。后续检查按预计时长的 2、4、8 倍递增，至少间隔 30 秒。未指定时默认 300 秒首次检查。`jobs attach` 遇到检查也会返回，任务结束仍会通知。
+**查询词会发给搜索服务，抓取网址也可能交给第三方。** 不要提交私有代码、内部网址或凭据。默认 `auto` 在普通代理配置下通常先用 Exa（无密钥可走 Exa MCP）；已配置的 SearXNG 或符合条件的 ChatGPT 订阅可能优先，失败时还可能尝试其他服务。
 
-<details>
-<summary>日志、无界面模式和 Windows</summary>
+`/pi-preset search` 可在确认后写入以下选项。**它将不同主模型下的默认搜索统一交给 Luna，不等于按当前模型切换各厂商官方搜索。** 已有自定义配置时只提示手动合并，不覆盖。
 
-- 命令启动时立即报告进度，约每 250 毫秒检查日志。私有临时目录 `pi-bg-<uid>` 在 POSIX 上权限为 `0700`，日志文件为 `0600`。
-- 在 `pi -p` 等无界面进程中，前台命令和 `jobs attach` 保持事件循环活动，避免输入结束时提前退出。
-- 命令沿用 Pi 的 shell 选择，项目级 `shellPath` 优先于用户设置。Windows 支持 Git Bash 和 WSL 的参数、标准输入及长命令环境变量传递；停止任务时处理整个进程树。
+若信任模板中的 `openai-proxy` 且已确认它支持 Responses API 的托管 `web_search`，可自行把以下字段合入 `~/.pi/agent/web-search.json`。普通同步不会写入搜索路由。显式指定 `openai` 不自动换其他搜索服务；能对话不代表能搜索，费用也可能另计。
 
-</details>
+```json
+{
+  "provider": "openai",
+  "openaiSearchProviders": ["openai-proxy"],
+  "openaiUseProviderBaseUrl": true,
+  "openaiSearchModel": "gpt-6-luna"
+}
+```
+
+本版托管搜索可以指定模型，但没有独立的搜索推理档位字段。搜索摘要的模型设置与托管搜索本身不同。已有 `openaiResponsesUrl` 时该地址优先。要复用 Pi 的服务地址，请先核对并移除该覆盖项，再重新加载。
+
+## 子代理与提示模板
+
+默认包通过 `pi-subagents` 提供 `council-mode` 技能和六个提示模板：`/council`、`/gather-context-and-clarify`、`/parallel-cleanup`、`/parallel-research`、`/parallel-review`、`/review-loop`。子代理会另发模型请求，可能增加费用。这些资源不属于[Matt Pocock 技能](skills-zh.md)。
+
+这是上游的委派机制，不是旧 `agent_bg`。可以用 `subagent_agents` 查角色，用 `subagent` 发起任务。默认后台运行，`async: false` 等待结果；`fresh` 使用新的任务上下文，`fork` 携带对话。不要假设推理档位必定跟随主会话，例如该版 `scout` 设置 `low`，`worker` 设置 `high`。默认包不要求每次任务都委派。
 
 ## 工作区历史
 
@@ -60,7 +66,7 @@
 ```text
 ✧ ~/project · ⎇ main                              provider · π model · ◆ high
 ▰▱▱▱▱▱ 58k/272k 21% · ↑ 1.2M ↓ 38k · ▤ 93% · ⧗ 47m ♨ 21:43 ×2 · ◈ $0.410
-⬡ 12 · ⧉ 2 cm ts · ☑ 1/3 · ▸ 检查测试结果
+⬡ 12 · ⧉ 2 cm ts
 ```
 
 | 字段 | 读法 |
@@ -71,30 +77,30 @@
 | `⧗` / `♨` | 缓存剩余时间、下次刷新时刻和连续刷新次数；达到上限后只显示次数 |
 | `◈` / `◷` | 会话费用估算和耗时。订阅可能显示 `sub`，无价格信息时省略费用 |
 | `⬡` / `⧉` | 提供命令或工具的扩展包数、已连接的 MCP 服务数。`cm` 和 `ts` 表示 `codemode` 和 `tool_search` 已启用 |
-| `☑` / `▸` | 待办进度和当前任务。完成后隐藏，没有其他状态时整行消失 |
 
-设 `PI_PRESET_FOOTER_LABELS=1` 可在空间允许时显示文字标签。额外标记见[技能库](skills-store.md#启用范围)及[远程主机](mcp.md#主机与访问级别)。
+设 `PI_PRESET_FOOTER_LABELS=1` 可在空间允许时显示文字标签。额外标记见[远程主机](mcp.md#主机与访问级别)。
 
 ## 压缩与切换模型
 
 用 `/context` 估算消息、工具定义和注入内容的占用，`/compact` 主动压缩。自动触发点见[模型配置](models.md#自动压缩)。
 
-| 协议 | 原生压缩结果 | 切换模型时 |
-| :--- | :--- | :--- |
-| OpenAI Responses | `/responses/compact` 返回不透明窗口 | 只有原服务商和模型可重放，其他模型只能读保留的消息 |
-| Anthropic Messages | 支持的模型返回签名块，文本同时写入摘要 | 其他模型可读摘要，不能原样重放签名块 |
-| 其他协议或原生请求失败 | 回退到 Pi 的文本压缩 | 使用普通摘要 |
+默认包使用 `pi-blackhole`，不再使用 `pi-better-compaction`。默认引擎接管 `/compact`、自动压缩和溢出恢复，用算法提取摘要，不为这一步单独调用模型。摘要和记忆都为空时，回退到 Pi 用当前模型生成摘要，可能计费。想让 Pi 处理常规压缩，可设置 `"compactionEngine": "pi-default"`；仍可用 `/blackhole` 显式压缩。
 
-OpenAI 原生压缩后若新模型需要完整历史，用 `/tree` 从压缩前的节点分支，再由新模型处理原始消息。
+**后台记忆与压缩是两个开关。** [加载入口](../extensions/blackhole.ts) 仅在全局文件 `~/.pi/agent/pi-blackhole/pi-blackhole-config.json` 不存在时写入 `{"memory":false}`，不覆盖已有文件。上游按全局文件 → 项目 `.pi/pi-blackhole-config.json` → 环境变量 `PI_BLACKHOLE_MEMORY` → 会话设置的顺序覆盖。可用 `/blackhole-memory` 查看状态。
 
-<details>
-<summary>诊断原生压缩为何回退</summary>
+Memory 开启时，Blackhole 在压缩时将已完成且保留的观察和归纳写进摘要。它能带回决策理由或限制，但不能补齐没被记录的内容，也不是新会话自动继承整个旧会话。用 `/blackhole-memory` 检查是否产生了记录，必要时用 `recall` 找回原文。
 
-查看压缩条目中的 `details.strategy`：`anthropic-native-compact-v1` 或 `openai-native-compact-v*` 表示原生压缩，Pi 自带压缩没有该标记。可在 `~/.pi/agent/extensions/pi-better-compaction/config.json` 中设置 `"debug": true` 查看回退原因。
+用 `/pi-preset memory` 确认启用以下起始方案。模型均通过 `openai-proxy`；主会话切换到 Claude 后仍然如此。项目配置或环境变量可以覆盖全局设置。
 
-部分代理注入与 Anthropic 压缩冲突的 `context_management`。扩展对这类拒绝会关闭该次请求的推理后重试，不改变后续轮次档位。参考[兼容修复](https://github.com/lll9p/pi-better-compaction/pull/9)和[切换模型警告](https://github.com/lll9p/pi-better-compaction/pull/10)。
+| 阶段 | 模型 | thinking | 用途 |
+| :--- | :--- | :--- | :--- |
+| Observer | gpt-6-luna | medium | 高频提取事实、决策、限制 |
+| Reflector | gpt-6.2-sol | medium | 归纳多条记录，处理相互冲突的结论 |
+| Dropper | gpt-6-luna | low | 筛除低价值记录 |
 
-</details>
+Blackhole 0.6.2 优先看实际候选模型的 `thinking`，其次是阶段配置、基础模型配置，最后默认 `low`，不自动复用 Pi 主对话的推理档位。本方案设 `sessionFallback: false`。全局配置是旧版 Luna/Terra 组合时可确认迁移；自行定制过的组合请手动合并。不要把[编程任务成本与得分](https://cursor.com/cursorbench)当作记忆准确率测试。
+
+启用记忆会在后台发送会话内容给模型，消耗额外 token，可能计费。工作模型不可用时按上游配置尝试备用模型和基础模型，默认不会借用当前会话模型，除非开启 `sessionFallback`。压缩可能遗漏细节；切换模型前可记录关键决策、文件和未完成验证，必要时用 `/tree` 回到压缩前。
 
 **新会话** · `/new` 尝试沿用当前服务商、模型和推理强度。模型消失或缺少认证时使用 Pi 默认值。`/resume` 和 `/fork` 恢复目标会话的模型。想恢复原生行为，可在 `pi config` 中取消启用 `inherit-model.ts`。
 
@@ -104,7 +110,7 @@ OpenAI 原生压缩后若新模型需要完整历史，用 `/tree` 从压缩前�
 
 **刷新会产生额外请求，可能计费。** 不需要时设 `PI_PRESET_KEEPWARM=off`。`/keepwarm` 只切换本会话的刷新次数上限，不是总开关。
 
-- 每段空闲默认最多刷新 7 次，解除上限显示 `∞`。下一次真实请求重置计数。
+- 每段空闲默认最多刷新 3 次，解除上限显示 `∞`。下一次真实请求重置计数。
 - 距过期不足 5 秒时跳过；缓存未命中会警告并停止。切换模型、压缩或切换会话节点会暂停，下一条消息重新启用。
 - 多账号代理需要稳定的会话路由。若刷新总是落到其他账号，请关闭刷新或检查代理设置。
 
@@ -125,22 +131,30 @@ OpenAI 原生压缩后若新模型需要完整历史，用 `/tree` 从压缩前�
 > [!CAUTION]
 > 脱敏只减少意外暴露，不覆盖手动输入、未知格式或变换后的内容，也不会清理原始文件。不要把它当作执行不可信代码的安全边界。
 
-## 终端与协作偏好
+## 终端按键
 
 - **SSH 与 tmux**：在 tmux 内默认将 `PI_TUI_ESC_TIMEOUT` 设为 10 毫秒，显式设置优先。普通 SSH 保留 Pi 的等待时间。扩展还会拆开被合并成 Alt+Esc 的两次 Esc；[tmux 3.8 自身的延迟](https://github.com/tmux/tmux/issues/5777)仍可能存在。
-- **协作提示**：`working-style` 提供决策、验证和汇报原则，不授予权限。Git 文案默认跟随预设语言，明确要求优先。可用 `PI_PRESET_WORKING_STYLE=off` 关闭。详见[设计依据](agent-guidance.md)。
 
 ## 内置组件
 
-自有扩展在 [extensions/](../extensions)。上游地址、提交、许可和本地改动见 [UPSTREAM.json](../vendor/UPSTREAM.json)。
+本地扩展见 [extensions/](../extensions)。默认包从 [package.json](../package.json) 固定的 npm 依赖加载以下十个插件，无需单独安装：
 
 | 组件 | 版本 | 用途 |
 | :--- | :--- | :--- |
-| pi-fff | 0.12.1 | 文件与内容检索，原生库由 npm 安装 |
-| pi-patty-bg-tasks | 2.0.0 | 后台任务与子代理 |
-| rpiv-todo · rpiv-config | 2.16.0 | 任务列表和配置 |
 | pi-workspace-history · pi-wtf | 0.5.4 · 0.4.0 | 快照与提示词回退 |
-| pi-context-view · pi-better-compaction | 0.11.1 · 0.7.4 | 上下文估算和原生压缩 |
-| pi-web-search · pi-apply-patch | 2.0.0 · 0.1.4 | 网页搜索与补丁编辑 |
+| @ff-labs/pi-fff | 0.12.1 | 文件与内容搜索 |
+| @juicesharp/rpiv-ask-user-question | 2.16.0 | Ask 交互提问 |
+| @juicesharp/rpiv-todo | 2.16.0 | Todo 任务跟踪 |
+| pi-better-render | 0.6.1 | 终端流式 Markdown、代码、表格与公式渲染；`/better-render` 检查支持情况 |
+| pi-subagents | 0.91.0 | 子代理、技能与提示模板 |
+| pi-web-access | 0.49.0 | 联网检索与抓取 |
+| pi-blackhole | 0.6.2 | 压缩与可选记忆 |
+| pi-context-view | 0.11.1 | 上下文估算 |
+
+以下三项保留本地副本，来源、提交、许可和本地改动见 [UPSTREAM.json](../vendor/UPSTREAM.json)。
+
+| 组件 | 版本 | 用途 |
+| :--- | :--- | :--- |
+| pi-apply-patch | 0.1.4 | [原作者主线](https://github.com/code-yeongyu/pi-apply-patch/tree/b3443c9611b2e279268a9ee16b4115b216ba1036)，非 npm 同名包；所选文件与上游一致 |
 | betterleaks-rules | 2.0.3 | 本地脱敏规则 |
-| termius-mcp | 3.2.0 | SSH 与 SFTP，按需安装 |
+| termius-mcp | 1.0.0 | 基于上游 3.2.0（BSD-3-Clause）的定制分支，保留逐主机授权、密钥校验和凭据防护，按需吸收上游变更 |

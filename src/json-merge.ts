@@ -6,7 +6,7 @@
  *   - never overwrite a whole file; merge only the leaf keys of a patch
  *   - a JSON.parse failure aborts the step instead of starting from {}
  *     (starting from {} is exactly how a file full of keys gets erased)
- *   - back up to <file>.preset-bak before writing, then tmp + rename
+ *   - by default back up to <file>.preset-bak before writing, then tmp + rename
  */
 
 import { randomBytes } from "node:crypto";
@@ -197,35 +197,50 @@ function openUniqueSibling(filePath: string, label: string, mode: number): Uniqu
 	throw new Error(`cannot allocate a unique temporary path beside ${filePath}`);
 }
 
-function writeBackupAtomic(filePath: string, mode: number): void {
-	const backupPath = `${filePath}.preset-bak`;
-	const temporary = openUniqueSibling(filePath, "preset.bak-tmp", mode | 0o200);
+function writeSiblingAtomic(options: {
+	filePath: string;
+	destination: string;
+	label: string;
+	openMode: number;
+	finalMode: number | undefined;
+	content: () => string | Buffer;
+}): void {
+	const { filePath, destination, label, openMode, finalMode, content } = options;
+	const temporary = openUniqueSibling(filePath, label, openMode);
 	let descriptor: number | undefined = temporary.descriptor;
-	let temporaryExists = true;
 	try {
-		writeFileSync(descriptor, readFileSync(filePath));
-		fchmodSync(descriptor, mode);
+		writeFileSync(descriptor, content());
+		if (finalMode !== undefined) fchmodSync(descriptor, finalMode);
 		closeSync(descriptor);
 		descriptor = undefined;
-		renameSync(temporary.path, backupPath);
-		temporaryExists = false;
+		renameSync(temporary.path, destination);
 	} catch (error) {
 		if (descriptor !== undefined) {
 			try {
 				closeSync(descriptor);
 			} catch {
-				// best effort; the backup error below is the one that matters
+				// Best effort; preserve the original error.
 			}
 		}
-		if (temporaryExists && existsSync(temporary.path)) {
-			try {
-				unlinkSync(temporary.path);
-			} catch {
-				// best effort; the backup error below is the one that matters
-			}
+		try {
+			if (existsSync(temporary.path)) unlinkSync(temporary.path);
+		} catch {
+			// Best effort; preserve the original error.
 		}
 		throw error;
 	}
+}
+
+function writeBackupAtomic(filePath: string, mode: number): void {
+	const backupPath = `${filePath}.preset-bak`;
+	writeSiblingAtomic({
+		filePath,
+		destination: backupPath,
+		label: "preset.bak-tmp",
+		openMode: mode | 0o200,
+		finalMode: mode,
+		content: () => readFileSync(filePath),
+	});
 }
 
 /**
@@ -241,6 +256,20 @@ export function writeJsonObjectAtomic(
 	data: JsonObject,
 	options: WriteJsonObjectAtomicOptions = {},
 ): void {
+	writeJsonAtomic(inputPath, data, options, "rolling");
+}
+
+/** @internal For preference files that do not keep a rolling backup. */
+export function writeJsonObjectAtomicWithoutBackup(inputPath: string, data: JsonObject): void {
+	writeJsonAtomic(inputPath, data, { rejectDanglingSymlink: true }, "none");
+}
+
+function writeJsonAtomic(
+	inputPath: string,
+	data: JsonObject,
+	options: WriteJsonObjectAtomicOptions,
+	backup: "rolling" | "none",
+): void {
 	const serialized = `${JSON.stringify(data, null, 2)}\n`;
 	const filePath = resolveJsonTargetPath(inputPath, options.rejectDanglingSymlink ?? false);
 	mkdirSync(dirname(filePath), { recursive: true });
@@ -250,37 +279,19 @@ export function writeJsonObjectAtomic(
 		mode = statSync(filePath).mode & 0o777;
 		// A forced mode (credential files) applies to the backup too: it holds
 		// the same secrets as the file it copies.
-		writeBackupAtomic(filePath, options.forceMode ?? mode);
+		if (backup === "rolling") writeBackupAtomic(filePath, options.forceMode ?? mode);
 	}
 
 	const wantedMode = options.forceMode ?? mode ?? options.newFileMode;
 	const tempMode = options.forceMode ?? options.newFileMode ?? mode;
 	const openMode = tempMode !== undefined ? tempMode | 0o200 : 0o666;
-	const temporary = openUniqueSibling(filePath, "preset.tmp", openMode);
-	let descriptor: number | undefined = temporary.descriptor;
-	let temporaryExists = true;
-	try {
-		writeFileSync(descriptor, serialized, "utf8");
-		if (wantedMode !== undefined) fchmodSync(descriptor, wantedMode & 0o777);
-		closeSync(descriptor);
-		descriptor = undefined;
-		renameSync(temporary.path, filePath);
-		temporaryExists = false;
-	} catch (error) {
-		if (descriptor !== undefined) {
-			try {
-				closeSync(descriptor);
-			} catch {
-				// best effort; the write error below is the one that matters
-			}
-		}
-		if (temporaryExists && existsSync(temporary.path)) {
-			try {
-				unlinkSync(temporary.path);
-			} catch {
-				// best effort; the write error below is the one that matters
-			}
-		}
-		throw error;
-	}
+	const finalMode = wantedMode !== undefined ? wantedMode & 0o777 : undefined;
+	writeSiblingAtomic({
+		filePath,
+		destination: filePath,
+		label: "preset.tmp",
+		openMode,
+		finalMode,
+		content: () => serialized,
+	});
 }

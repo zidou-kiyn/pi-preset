@@ -9,8 +9,8 @@
  *
  * Applying the template REPLACES models.json as a whole (the previous file is
  * kept as models.json.preset-bak) and merges defaultProvider and defaultModel
- * into settings.json. Per-model thinking levels and compaction reserves fill
- * missing values, replacing only unchanged legacy compaction overrides.
+ * into settings.json. Fill missing per-model thinking levels; the shipped
+ * template retires only exact matches for legacy compaction overrides.
  * Everything here is read-only except applyModelsTemplate().
  */
 
@@ -59,18 +59,22 @@ export interface ModelsTemplate {
 
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
-const LEGACY_RESERVES: Record<string, number> = {
-	"openai-proxy/gpt-6.1-sol": 500000,
-	"anthropic-proxy/claude-fable-5-1": 500000,
-	"anthropic-proxy/claude-opus-5-5": 500000,
-	"anthropic-proxy/claude-opus-4-6": 500000,
-	"anthropic-proxy/claude-sonnet-5-5": 500000,
-	"deepseek-proxy/deepseek-flash": 500000,
-	"deepseek-proxy/deepseek-v4-pro": 500000,
-	"openai-proxy/gpt-6.3-astra": 180000,
-	"openai-proxy/gpt-6.2-sol": 180000,
-	"openai-proxy/gpt-6.1-terra": 180000,
-	"openai-proxy/gpt-6-luna": 180000,
+const LEGACY_RESERVES: Record<string, readonly number[]> = {
+	"anthropic-proxy/claude-fable-5-2": [250000],
+	"anthropic-proxy/claude-opus-5-6": [250000],
+	"anthropic-proxy/claude-sonnet-5-6": [250000],
+	"anthropic-proxy/claude-haiku-5-5": [250000],
+	"openai-proxy/gpt-6.1-sol": [500000],
+	"anthropic-proxy/claude-fable-5-1": [500000],
+	"anthropic-proxy/claude-opus-5-5": [500000],
+	"anthropic-proxy/claude-opus-4-6": [500000],
+	"anthropic-proxy/claude-sonnet-5-5": [500000],
+	"deepseek-proxy/deepseek-flash": [500000, 470000],
+	"deepseek-proxy/deepseek-v4-pro": [500000],
+	"openai-proxy/gpt-6.3-astra": [180000, 232000],
+	"openai-proxy/gpt-6.2-sol": [180000, 232000],
+	"openai-proxy/gpt-6.1-terra": [180000, 232000],
+	"openai-proxy/gpt-6-luna": [180000, 232000],
 };
 
 /** The template model behind a `provider/modelId` key, or undefined. */
@@ -303,13 +307,13 @@ function missingThinkingLevels(settings: JsonObject, levels: Record<string, stri
 	return missing;
 }
 
-function mergeModelReserves(settings: JsonObject, reserves: Record<string, number>, changes?: SettingsChange[]): JsonObject {
+export function mergeModelReserves(settings: JsonObject, reserves: Record<string, number>, changes?: SettingsChange[]): JsonObject {
 	const compaction = isPlainObject(settings.compaction) ? settings.compaction : {};
 	const current = isPlainObject(compaction.modelOverrides) ? compaction.modelOverrides : {};
 	const modelOverrides = { ...current };
 	for (const key of new Set([...Object.keys(LEGACY_RESERVES), ...Object.keys(reserves)])) {
 		const from = current[key];
-		const legacy = LEGACY_RESERVES[key] !== undefined && jsonEquals(from, { reserveTokens: LEGACY_RESERVES[key] });
+		const legacy = LEGACY_RESERVES[key]?.some(reserveTokens => jsonEquals(from, { reserveTokens }));
 		const reserveTokens = reserves[key];
 		if (reserveTokens === undefined) {
 			if (!legacy) continue;
