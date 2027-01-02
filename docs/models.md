@@ -27,7 +27,7 @@
 | 文件 | 变更与恢复 |
 | :--- | :--- |
 | `models.json` | 有差异时原子替换，权限 `0600`。原文件备份为 `models.json.preset-bak`，不是多版本归档 |
-| `settings.json` | 写入 `defaultProvider`、`defaultModel`，补齐缺失的推理档位，清理与旧模板完全一致的预留项。其他偏好保留 |
+| `settings.json` | 写入 `defaultProvider`、`defaultModel`，补齐缺失的推理档位。若预览列出要移除的压缩预留项，确认后再应用 |
 
 要回退，请退出 Pi，核对并恢复备份，同时把默认服务商和模型改回有效组合。重复应用相同配置不会重写未变更的文件。
 
@@ -55,7 +55,7 @@
 
 这里的模板是仓库里的配置样例，不是给模型的提示词。[`templates/models.json`](../templates/models.json) 声明模型的窗口与输出上限；[`templates/settings.json`](../templates/settings.json) 提供默认模型和推理档位。应用后，Pi 读的是用户目录里的同名文件，更新仓库不会直接改写它们。
 
-Blackhole 0.6.2 根据 Pi 声明的窗口计算压缩点。以下是上游 `autoCompactThreshold` 在默认曲线下的结果。Memory 开关不影响曲线，预设不再额外设置固定阈值、比例或预留量。
+Blackhole 0.6.2 根据 Pi 声明的窗口计算压缩点。下表是 `autoCompactThreshold` 在默认曲线下的结果。后台记忆开关不影响曲线。
 
 | 模型 | 声明窗口 | 最大输出 | Blackhole 预计触发 | 占窗口比例 |
 | :--- | ---: | ---: | ---: | ---: |
@@ -67,11 +67,9 @@ Blackhole 0.6.2 根据 Pi 声明的窗口计算压缩点。以下是上游 `auto
 
 触发检查发生在工作轮次边界，不是到某个 token 一定立即执行。最大输出也不代表每一轮都有这么多剩余空间。详见[压缩与记忆](extensions.md#压缩与切换模型)。
 
-**从四个 GPT 都为 872k 的模板升级**：如果要保留自定义服务商和字段，只需在个人 `models.json` 的 `providers.openai-proxy.models` 中，按模型 ID 修改 Sol、Terra、Luna 的 `contextWindow`，然后重启。不要改 `cost.tiers[].inputTokensAbove`，那是计价阶梯。
+**窗口与预期不符？** 核对个人 `models.json` 中对应模型的 `contextWindow`，修改后重启。`cost.tiers[].inputTokensAbove` 是计价阶梯，不控制窗口。代理模板的 Astra 为 872k，Pi 1.12.0 内置 Codex 的 Astra 为 272k。声明值不代表代理实际支持的上限。
 
-**旧用户**：在默认包中执行 `/pi-preset context`，检查并分别确认旧设置的清理，重启 Pi。它不碰 `models.json`，不改变全局压缩开关，只移除与已知旧版完全相同的模型级预留对象。手动设置的相同值也无法区分，请检查预览。含其他键的对象和自定义值保留。Blackhole 只从精确匹配的旧版配置中去除 `compactAfterRatio: 1`，不自动变更记忆模型；自行配置过其他字段时，检查 `compactAfterTokens`（固定阈值优先）、比例、项目设置和环境变量。
-
-除 Astra 外，上表窗口与 Pi 1.12.0 的 `openai-codex`、`anthropic` 和 `deepseek` 对应条目一致。代理模板为 Astra 保留 872k；Pi 内置 Codex 的 Astra 是 272k。这些值不是对代理上限的探测。`reserveTokens` 仅决定 Pi 自身何时尝试压缩，不占用 token。旧 GPT 模板设置的 232,000 已移除，Pi 原生默认值是 16,384。
+**压缩时机与预期不符？** 用 `/pi-preset context` 预览可清理的预留项和比例设置。手动设置的相同值也可能匹配，请逐项确认后重启。此操作不改 `models.json` 或全局压缩开关。另请检查 Blackhole 的 `compactAfterTokens`（固定阈值优先）、项目设置和环境变量。Pi 的 `reserveTokens` 只影响触发时机，不占用 token。
 
 ## 连接排错
 

@@ -1,6 +1,6 @@
 # 编程助手指令的设计依据
 
-[pi-preset](../README.md)　/　[开发指南](development.md) · [技能加载与迁移](skills-store.md) · [行为评测](../bench/README.md)
+[pi-preset](../README.md)　/　[开发指南](development.md) · [技能配置](skills-store.md) · [行为评测](../bench/README.md)
 
 本文是配置建议，不会注入模型上下文。预设不提供全局 Git 规范，也不会根据界面语言指定回复或提交文案的语言。
 
@@ -68,4 +68,4 @@
 2. **再看代价。** 对比工具调用、端到端耗时、费用和返工次数。
 3. **最后盲评。** 推荐理由是否正确？下一步是否清楚？改变条件后是否会改选？
 
-[任务集](../bench/tasks.mjs) 中的 `recommendation`、`prose`、`index-safety` 分别检查决策解释、文档语气和暂存保护。关键词检查不是质量判定，单元测试通过也不能证明模型表现改善。旧报告不代表 1.0.0 的效果。
+[任务集](../bench/tasks.mjs) 中的 `recommendation`、`prose`、`index-safety` 分别检查决策解释、文档语气和暂存保护。关键词检查不是质量判定，单元测试通过也不能证明模型表现改善。

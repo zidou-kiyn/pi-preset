@@ -1,6 +1,6 @@
 # 开发技能速查
 
-[pi-preset](../README.md)　/　[技能加载与迁移](skills-store.md) · [指令设计](agent-guidance.md)
+[pi-preset](../README.md)　/　[技能配置](skills-store.md) · [指令设计](agent-guidance.md)
 
 输入 `/skill:名称 需求` 指定方法。当前 27 个命令都可直接使用，其中 11 项可由模型自动发现，16 项需手动调用。数量随[上游快照](#来源)更新。
 

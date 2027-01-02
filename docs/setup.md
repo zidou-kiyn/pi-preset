@@ -1,14 +1,6 @@
 # 安装与同步
 
-[pi-preset](../README.md)　/　[1.0.0 迁移](release-1.0.0.md) · [模型配置](models.md) · [环境变量](#环境变量) · [常见问题](#常见问题)
-
-第一次用，完成安装和同步即可。已有 0.x 工作区请先看[迁移步骤](release-1.0.0.md#从-0x-迁移)，不要直接更新。
-
-## 运行模式与默认包
-
-`pi` 启动交互终端，`pi -p`（Print）输出一次结果，`pi --mode rpc`（RPC）供程序通过 JSON 与 Pi 通信。三者都是 Pi 本体的运行模式，切换模式不会停用已安装的包。直接用来源字符串安装 pi-preset 即加载默认包。只想临时停用 MCP 时，运行 `pi --no-mcp`。
-
-**从旧版 Lean 迁移。** 删除启动脚本中用于加载旧入口的 `-ne -e …/profiles/lean.ts` 参数。若用过包级过滤，先备份 `settings.json`，将 `packages` 中 pi-preset 的过滤对象替换为原 `source` 的字符串值，保留其他包和设置，再重启 Pi。自定义过滤规则请先核对；例如 `"skills": []` 会屏蔽包内技能。
+[pi-preset](../README.md)　/　[首次安装](#首次安装) · [模型配置](models.md) · [更新预设](#更新预设) · [常见问题](#常见问题)
 
 ## 首次安装
 
@@ -36,7 +28,7 @@ pi install git:github.com/zidou-kiyn/pi-preset
 
 各项独立确认、可跳过。已有自定义设置不会自动覆盖；改写已有文件时保留最近一份 `.preset-bak`。没有交互界面时不写入。保存后重启 Pi。
 
-- `/pi-preset context`：[清理旧压缩预留](models.md#自动压缩)，不替换模型配置。
+- `/pi-preset context`：[检查压缩设置](models.md#自动压缩)，不替换模型配置。
 - `/pi-preset memory`：[选择 Blackhole 后台记忆模型](extensions.md#压缩与切换模型)，会将会话内容发给选定服务，可能增加费用。
 - `/pi-preset search`：[选择托管搜索](extensions.md#联网检索)，可单独同意一次可能计费的公开查询，或明确选择不实测直接预览。
 
@@ -67,7 +59,7 @@ Chrome 通过本地 [启动脚本](../scripts/chrome-devtools.mjs) 的绝对路�
 
 ### 插件去留与恢复
 
-升级默认包前，用 `pi list` 核对全局和项目安装。对照[内置组件](extensions.md#内置组件)，备份后只保留一个同名插件来源。另检查旧的 `pi-web-search` 和 `pi-better-compaction`，分别由 `pi-web-access` 和 `pi-blackhole` 替代，不要并行启用。
+用 `pi list` 核对全局和项目安装。对照[内置组件](extensions.md#内置组件)，备份后只保留一个同名插件来源。
 
 **勾选表示保留。** 独立安装的插件默认勾选。重复提供同一工具的插件会单列原因，需要确认。清单本身不写文件，下一步计划中的 `- remove` 才是待移除项。
 
@@ -78,15 +70,19 @@ Chrome 通过本地 [启动脚本](../scripts/chrome-devtools.mjs) 的绝对路�
 > [!IMPORTANT]
 > 移除插件后先重启 Pi，再使用 `/config` 或安装其他包。旧会话可能把内存里的旧清单写回磁盘。如果条目重新出现，请重新同步并重启。
 
-## 更新已安装的 1.x
+## 更新预设
 
-以下命令适用于未指定 `@ref` 的 Git 安装，跟随默认分支，**不锁定在 1.0.0**。先用 `pi list` 核对来源。
+用 `pi list` 核对来源。未指定 `@ref` 的 Git 安装可跟随默认分支更新：
 
 ```bash
 pi update git:github.com/zidou-kiyn/pi-preset
 ```
 
 重启 Pi，查看 `/pi-preset` 的版本和同步状态。有差异时按需同步，最后运行 `/pi-preset health`。仅重新加载扩展可以用 `/reload`，但不能替代配置变更后的重启。
+
+## 运行模式与默认包
+
+`pi` 启动交互终端，`pi -p` 输出一次结果，`pi --mode rpc` 供程序通过 JSON 与 Pi 通信。切换模式不会停用已安装的包。只想临时停用 MCP 时，运行 `pi --no-mcp`。
 
 ## Windows 命令行
 
@@ -130,6 +126,6 @@ pi update git:github.com/zidou-kiyn/pi-preset
 | 现象 | 先检查 |
 | :--- | :--- |
 | 启动时报工具名冲突 | 用 `pi list` 对照[内置组件](extensions.md#内置组件)，备份后仅移除确认重复的独立安装 |
-| 升级后缺少技能或出现重名 | 检查[旧包过滤配置](#运行模式与默认包)和[个人技能路径](skills-store.md#沿用个人技能)，确保同名技能只加载一份 |
+| 缺少技能或出现重名 | 检查 `settings.json` 中的包过滤规则（`"skills": []` 会屏蔽包内技能）和[个人技能路径](skills-store.md#个人技能) |
 | 本地检查通过，浏览器仍不可用 | 打开 `/mcp` 检查服务是否启用，再实际打开测试页；健康检查不会启动 Chrome |
 | 模型无法连接 | 检查[地址、环境变量和兼容参数](models.md#连接排错)，不要把密钥贴进对话 |

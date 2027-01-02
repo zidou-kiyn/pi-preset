@@ -1,6 +1,6 @@
-# 技能加载与迁移
+# 技能配置
 
-[pi-preset](../README.md)　/　[开发技能速查](skills-zh.md) · [沿用个人技能](#沿用个人技能)
+[pi-preset](../README.md)　/　[开发技能速查](skills-zh.md) · [个人技能](#个人技能)
 
 默认包通过 [package.json](../package.json) 的 `pi.skills` 声明技能目录。Pi 原生提供 `/skill:名称` 命令。输入 `/skill:` 查看候选，例如：
 
@@ -16,11 +16,11 @@ Pi 按每份 `SKILL.md` 文件开头的元数据（frontmatter）决定是否向
 
 若已独立安装 `git:github.com/mattpocock/skills`，请在 `pi config` 中检查并停用重复的技能来源。仅停用 `extensions/matt-skills.ts` 不会移除包内技能。
 
-## 沿用个人技能
+## 个人技能
 
-升级不会删除旧目录 `~/.pi/agent/pi-preset/skills/` 下的个人文件，也不会按旧启用记录加载它们。先检查来源和脚本，再任选一种方式：
+先检查技能来源和配套脚本，再选择加载方式：
 
-- 临时使用：在终端运行 `pi --skill ~/.pi/agent/pi-preset/skills/名称/SKILL.md`，把“名称”换成实际目录名。
+- 临时使用：在终端运行 `pi --skill ./my-skill/SKILL.md`，将路径换成实际文件位置。
 - 长期使用：将所需的完整技能目录复制到个人路径 `~/.pi/agent/skills/` 或项目路径 `.pi/skills/`，保留配套文件。也可以在 Pi 的 `settings.json` 中通过 `skills` 数组指定路径。
 
 重新启动 Pi，输入 `/skill:` 核对命令。遇到重名时检查个人、项目和 `~/.agents/skills/` 等来源，避免重复加载。

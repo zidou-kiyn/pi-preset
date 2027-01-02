@@ -26,7 +26,7 @@ npm test
 
 | 目录 | 内容 |
 | :--- | :--- |
-| `config/` | 同步计划、模板、迁移、写入及备份 |
+| `config/` | 同步计划、模板、配置写入及备份 |
 | `ui/` | 菜单、语言、字体、状态栏与工具渲染 |
 | `session/` | 模型继承、缓存和终端会话 |
 | `skills/` | 技能命令与关联资料 |
@@ -60,7 +60,7 @@ npm test
 | 控制面板、语言与环境检查 | [pi-preset.ts](../extensions/pi-preset.ts) · [preset-menu.ts](../src/preset-menu.ts) · [i18n.ts](../src/i18n.ts) · [preset-health.ts](../src/preset-health.ts) |
 | 预设偏好与排版 | [preset-settings.ts](../src/preset-settings.ts) 负责语言和脱敏的安全读写；[preset-text.ts](../src/preset-text.ts) 负责按显示宽度裁剪、折行 |
 | 同步目标、预览与写入 | [manifest.ts](../src/manifest.ts) → [plan.ts](../src/plan.ts) → [apply.ts](../src/apply.ts) |
-| 模型模板与迁移 | [templates/](../templates) · [models-template.ts](../src/models-template.ts) · [models-template-run.ts](../src/models-template-run.ts) |
+| 模型模板与应用 | [templates/](../templates) · [models-template.ts](../src/models-template.ts) · [models-template-run.ts](../src/models-template-run.ts) |
 | 状态栏、工具行、快捷键 | [extensions/](../extensions) 中的 `vibrant-footer.ts`、`compact-tools.ts`、`escape-over-ssh.ts` |
 | 会话与缓存 | `inherit-model.ts`、`cache-retention.ts`、`idle-keepwarm.ts`，见[行为说明](extensions.md) |
 | 工具输出脱敏 | [secret-redact.ts](../extensions/secret-redact.ts) · [脱敏实现](../src/secret-redact) |
@@ -140,11 +140,11 @@ npm run upstream -- pull pi-apply-patch --to <已审查的40位提交号>
 - 提交 `package-lock.json`。Chrome DevTools MCP 版本需与 [manifest.ts](../src/manifest.ts) 一致。
 - Termius 更新 Python 依赖时，用 `uv pip compile --universal --python-version 3.9` 解析 `setup.py` 的公开依赖，审查 [constraints.txt](../vendor/termius-mcp/constraints.txt)。两种安装路径共用约束文件。
 - 本地修补优先放在 `extensions/patch_<插件名>.ts`，在 `package.json` 的 `pi.extensions` 中显式注册，不直接修改 `node_modules`。若补丁需要包装某个上游入口，用包装器替换原入口，避免注册两次。写清对应上游问题、移除条件并补回归测试。定时任务不会修改这些文件。需要改第三方内部实现而无法用公开接口修补时，改为单独维护，不能假设文件名本身就能替换上游代码。
-- Matt Pocock 技能保留上游正文，依赖加载适配放在预设侧。`scripts/migrate-vendored.ts` 仅用于历史 0.1 → 0.2 迁移，不适用于[升级至 1.0.0](release-1.0.0.md)。
+- Matt Pocock 技能保留上游正文，依赖加载适配放在预设侧。
 
 ## 发布版本
 
-`/pi-preset` 标题显示已安装的版本与提交。Git 标签 `vX.Y.Z` 对应包版本；[默认安装](setup.md#更新已安装的-1x)随默认分支更新，不自动锁定发布标签。
+`/pi-preset` 标题显示已安装的版本与提交。Git 标签 `vX.Y.Z` 对应包版本；[默认安装](setup.md#更新预设)随默认分支更新，不自动锁定发布标签。
 
 > [!IMPORTANT]
 > 以下是维护者操作，不是安装步骤。[发布脚本](../scripts/release.mjs)会创建本地提交和附注标签，不推送，也不创建托管平台的 Release。

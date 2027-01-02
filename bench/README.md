@@ -82,7 +82,7 @@ node bench/analyze.mjs > bench/results/summary.md
 | [interactive.mjs](interactive.mjs) | 用真实 RPC 会话和脚本化用户测试追问、文本回复与斜杠命令 |
 | [analyze.mjs](analyze.mjs) | 汇总行为计数、按任务统计和评审结果 |
 
-交互示例：`node bench/interactive.mjs --task undo --configs new`。另有 `ambiguous` 场景。脚本仍兼容旧版提问对话框，不代表 1.0.0 提供该入口。
+交互示例：`node bench/interactive.mjs --task undo --configs new`。另有 `ambiguous` 场景。
 
 ## 解读结果
 

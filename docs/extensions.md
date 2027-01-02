@@ -45,7 +45,7 @@
 
 默认包通过 `pi-subagents` 提供 `council-mode` 技能和六个提示模板：`/council`、`/gather-context-and-clarify`、`/parallel-cleanup`、`/parallel-research`、`/parallel-review`、`/review-loop`。子代理会另发模型请求，可能增加费用。这些资源不属于[Matt Pocock 技能](skills-zh.md)。
 
-这是上游的委派机制，不是旧 `agent_bg`。可以用 `subagent_agents` 查角色，用 `subagent` 发起任务。默认后台运行，`async: false` 等待结果；`fresh` 使用新的任务上下文，`fork` 携带对话。不要假设推理档位必定跟随主会话，例如该版 `scout` 设置 `low`，`worker` 设置 `high`。默认包不要求每次任务都委派。
+用 `subagent_agents` 查角色，用 `subagent` 发起任务。默认后台运行，`async: false` 等待结果；`fresh` 使用新的任务上下文，`fork` 携带对话。子代理的推理档位可以与主会话不同，例如 `scout` 使用 `low`，`worker` 使用 `high`。
 
 ## 工作区历史
 
@@ -86,7 +86,7 @@
 
 用 `/context` 估算消息、工具定义和注入内容的占用，`/compact` 主动压缩。自动触发点见[模型配置](models.md#自动压缩)。
 
-默认包使用 `pi-blackhole`，不再使用 `pi-better-compaction`。默认引擎接管 `/compact`、自动压缩和溢出恢复，用算法提取摘要，不为这一步单独调用模型。摘要和记忆都为空时，回退到 Pi 用当前模型生成摘要，可能计费。想让 Pi 处理常规压缩，可设置 `"compactionEngine": "pi-default"`；仍可用 `/blackhole` 显式压缩。
+`pi-blackhole` 默认接管 `/compact`、自动压缩和溢出恢复，用算法提取摘要，不为这一步单独调用模型。摘要和记忆都为空时，回退到 Pi 用当前模型生成摘要，可能计费。想让 Pi 处理常规压缩，可设置 `"compactionEngine": "pi-default"`；仍可用 `/blackhole` 显式压缩。
 
 **后台记忆与压缩是两个开关。** [加载入口](../extensions/blackhole.ts) 仅在全局文件 `~/.pi/agent/pi-blackhole/pi-blackhole-config.json` 不存在时写入 `{"memory":false}`，不覆盖已有文件。上游按全局文件 → 项目 `.pi/pi-blackhole-config.json` → 环境变量 `PI_BLACKHOLE_MEMORY` → 会话设置的顺序覆盖。可用 `/blackhole-memory` 查看状态。
 
@@ -102,7 +102,7 @@ Memory 开启时，Blackhole 在压缩时将已完成且保留的观察和归纳
 | Reflector | gpt-6.2-sol | medium | 归纳多条记录，处理相互冲突的结论 |
 | Dropper | gpt-6-luna | low | 筛除低价值记录 |
 
-Blackhole 0.6.2 优先看实际候选模型的 `thinking`，其次是阶段配置、基础模型配置，最后默认 `low`，不自动复用 Pi 主对话的推理档位。本方案设 `sessionFallback: false`。全局配置是旧版 Luna/Terra 组合时可确认迁移；自行定制过的组合请手动合并。不要把[编程任务成本与得分](https://cursor.com/cursorbench)当作记忆准确率测试。
+Blackhole 0.6.2 优先看实际候选模型的 `thinking`，其次是阶段配置、基础模型配置，最后默认 `low`，不自动复用 Pi 主对话的推理档位。本方案设 `sessionFallback: false`。已有自定义组合时请手动合并。
 
 启用记忆会在后台发送会话内容给模型，消耗额外 token，可能计费。工作模型不可用时按上游配置尝试备用模型和基础模型，默认不会借用当前会话模型，除非开启 `sessionFallback`。压缩可能遗漏细节；切换模型前可记录关键决策、文件和未完成验证，必要时用 `/tree` 回到压缩前。
 
