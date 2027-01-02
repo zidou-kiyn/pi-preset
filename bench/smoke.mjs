@@ -70,6 +70,9 @@ try {
     models: [
       { id: "fixture", name: "fixture", contextWindow: 128000, maxTokens: 1024 },
     ],
+  }, "sample-relay": {
+    api: "openai-responses", apiKey: "fixture", baseUrl: `http://127.0.0.1:${server.address().port}/v1`,
+    models: ["gpt-6-luna", "gpt-6.2-sol"].map(id => ({ id, name: id, reasoning: true, contextWindow: 128000, maxTokens: 2048 })),
   } } }));
   await pi("install", target);
   for (const command of ["普通问题", "/skill:grill-me 方案", "/skill:grill-with-docs 方案"]) {
@@ -129,11 +132,17 @@ try {
   const lines = createInterface({ input: rpc.child.stdout });
   const send = payload => rpc.child.stdin.write(JSON.stringify(payload) + "\n");
   const started = calls.length;
+  const choices = [];
   let commands, compacted, turns = 0;
   lines.on("line", line => {
     const event = JSON.parse(line);
     if (event.id === "commands") {
       commands = event.data?.commands.map(c => c.name);
+      send({ type: "prompt", id: "capabilities", message: "/pi-preset capabilities" });
+    } else if (event.type === "extension_ui_request" && event.method === "select") {
+      choices.push(event.options);
+      send({ type: "extension_ui_response", id: event.id, cancelled: true });
+    } else if (event.id === "capabilities") {
       send({ type: "prompt", message: "Inspect the project and summarize.\n" + "File entry. ".repeat(500) });
     } else if (event.type === "agent_settled") {
       if (++turns === 1) send({ type: "prompt", message: "Check README.\n" + "Next item. ".repeat(120) });
@@ -145,6 +154,8 @@ try {
   });
   send({ type: "get_commands", id: "commands" });
   await rpc;
+  assert.ok(choices.some(options => options.some(s => s.includes("sample-relay/gpt-6-luna") && s.includes("gpt-6.2-sol"))), "model-aware memory");
+  assert.ok(choices.some(options => options.includes("sample-relay/gpt-6-luna")), "hosted search candidate");
   assert.ok(calls[started].tools.some(t => t.function.name === "ask_user_question"));
   assert.ok(compacted?.success && compacted.data.summary, JSON.stringify(compacted)?.slice(0, 300));
   assert.equal(calls.length - started, 2, "two ordinary prompts, no additional summary or memory request");

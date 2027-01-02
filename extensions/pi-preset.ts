@@ -9,10 +9,11 @@
  * template flow still requires full TUI and says so instead of writing.
  *
  * Runtime: pi-preset/extensions/pi-preset.ts
- * Command: /pi-preset, /pi-preset language <auto|en|zh>
+ * Command: /pi-preset [language|health|capabilities|memory|search|context]
  */
 
 import { VERSION, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { runCapabilities } from "../src/capabilities.ts";
 import { checkHealth, healthMenu } from "../src/preset-health.ts";
 import { tune, tuningCommands } from "../src/tuning.ts";
 import { FONT_FAMILY, sendFontInstallPrompt } from "../src/font-prompt.ts";
@@ -63,6 +64,7 @@ export function menuItems(): MenuItem[] {
 		{ value: "sync", label: m.syncLabel, description: m.syncHelp },
 		healthMenu(),
 		{ value: "models", label: m.modelsLabel, description: m.modelsHelp },
+		{ value: "capabilities", label: m.capabilitiesLabel, description: m.capabilitiesHelp },
 		{ value: "font", label: m.fontLabel(FONT_FAMILY), description: m.fontHelp },
 		{
 			value: "language",
@@ -113,6 +115,20 @@ async function chooseLanguage(ctx: ExtensionCommandContext): Promise<Notice | un
 	return value === undefined ? undefined : saveLanguage(value as LanguageChoice);
 }
 
+async function capabilities(ctx: ExtensionCommandContext, scope: "all" | "memory" | "search" = "all") {
+	if (ctx.hasUI) {
+		try {
+			// Re-read models.json after template application without catalog network requests.
+			const result = await ctx.modelRegistry.refresh({ allowNetwork: false });
+			if (result.aborted || ctx.modelRegistry.getError()) throw new Error();
+		} catch {
+			ctx.ui.notify(messages().capabilitiesRefreshError, "warning");
+			return;
+		}
+	}
+	await runCapabilities(ctx, currentLang() === "zh", scope);
+}
+
 export default function piPresetExtension(pi: ExtensionAPI): void {
 	const runMenu = async (ctx: ExtensionCommandContext) => {
 		let notice: Notice | undefined;
@@ -157,12 +173,17 @@ export default function piPresetExtension(pi: ExtensionAPI): void {
 			selected = choice;
 			notice = undefined;
 			try {
-				if (choice === "sync") await run(() => runPresetSync(quiet));
+				if (choice === "sync") await run(() => runPresetSync(quiet, () => capabilities(ctx)));
 				else if (choice === "health") {
 					const report = checkHealth(pi, VERSION);
 					await ctx.ui.select(`${healthMenu().label}\n${report.text}`, ["OK"]);
 				}
-				else if (choice === "models") await run(() => runPresetModelsTemplate(quiet));
+				else if (choice === "models") await run(async () => {
+					const outcome = await runPresetModelsTemplate(quiet);
+					if (outcome === "done") await capabilities(ctx);
+					return outcome;
+				});
+				else if (choice === "capabilities") await capabilities(ctx);
 				else if (choice === "language") notice = await chooseLanguage(ctx);
 				else if (choice === "font") {
 					sendFontInstallPrompt(pi, ctx);
@@ -184,16 +205,16 @@ export default function piPresetExtension(pi: ExtensionAPI): void {
 					label: choice,
 				}));
 			}
-			const matches = ["language", "health", ...tuningCommands].filter((name) => name.startsWith(first ?? ""));
+			const matches = ["language", "health", "capabilities", ...tuningCommands].filter((name) => name.startsWith(first ?? ""));
 			return matches.length ? matches.map((value) => ({ value, label: value })) : null;
 		},
 		handler: async (args, ctx) => {
 			const [sub, value] = args.trim().split(/\s+/).filter(Boolean);
 			const tuning = tuningCommands.find(name => name === sub);
-			if (tuning) {
-				if (value) return ctx.ui.notify(`/pi-preset ${tuning}`, "warning");
-				await tune(tuning, ctx, currentLang() === "zh");
-				return;
+			if (sub === "capabilities" || tuning) {
+				if (value) return ctx.ui.notify(`/pi-preset ${sub}`, "warning");
+				if (tuning === "context") return tune(tuning, ctx, currentLang() === "zh");
+				return capabilities(ctx, tuning);
 			}
 			if (sub === "health") {
 				const report = checkHealth(pi, VERSION);

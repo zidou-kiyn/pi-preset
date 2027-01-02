@@ -13,7 +13,10 @@ import { localized } from "./i18n.ts";
 const en = {
 	// menu
 	syncLabel: "Sync preset",
-	panelDescription: "Manage preset sync, model templates, fonts and language",
+	panelDescription: "Manage preset sync, models, memory, web search, fonts and language",
+	capabilitiesLabel: "Configure model capabilities",
+	capabilitiesHelp: "Match memory and hosted search to configured models. A paid search test requires separate consent.",
+	capabilitiesRefreshError: "Could not reload models. Check models.json and restart Pi before retrying. No capability settings changed.",
 
 
 	syncHelp:
@@ -171,7 +174,10 @@ type Messages = typeof en;
 
 const zh: Messages = {
 	syncLabel: "同步预设",
-	panelDescription: "管理预设同步、模型模板、字体和界面语言",
+	panelDescription: "管理预设同步、模型、记忆、联网搜索、字体和界面语言",
+	capabilitiesLabel: "模型能力配置",
+	capabilitiesHelp: "根据已配置模型选择后台记忆和托管搜索。可能计费的搜索测试会单独确认。",
+	capabilitiesRefreshError: "模型刷新失败。请检查 models.json 并重启 Pi 后重试，未更改能力配置。",
 
 
 	syncHelp:

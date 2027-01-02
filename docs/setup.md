@@ -25,17 +25,20 @@ pi install git:github.com/zidou-kiyn/pi-preset
 | :--- | :--- | :--- |
 | 同步预设 | 首次安装、更新或移动安装目录后 | 预览插件、终端和浏览器配置差异 |
 | 替换模型配置 | 想改用[内置模板](models.md) | 整体替换 `models.json`，另选默认模型 |
+| 模型能力配置 | 首次使用或更换账号、代理、模型后 | 重新读取本地注册表，分别选择后台记忆和托管搜索 |
 | 字体配置 | 状态栏图标显示为方框 | 向当前模型发送[字体配置请求](#字体) |
 | 语言 | 切换预设界面语言 | 也可输入 `/pi-preset language zh`、`/pi-preset language en` 或 `/pi-preset language auto` |
 | 环境健康检查 | 重启后验证 | `/pi-preset health` 只检查本地依赖、工具和配置文件，不读取凭据、不联网 |
 
 ### 可单独选择的配置
 
-下面三项不是普通同步的一部分。默认包中输入命令、预览并确认，再重启 Pi。没有确认界面时只显示计划；改写已有文件时保留最近一份 `.preset-bak`。
+交互式同步实际写入成功或应用模型模板后，会继续提供能力配置；取消、失败或已经同步时不重复询问。也可单独运行 `/pi-preset capabilities`。Pi 识别到本地认证不代表服务端已授权或有余额。没有合适的模型时先配置账号，随后重新运行。检测本身不发送测试问题。
+
+各项独立确认、可跳过。已有自定义设置不会自动覆盖；改写已有文件时保留最近一份 `.preset-bak`。没有交互界面时不写入。保存后重启 Pi。
 
 - `/pi-preset context`：[清理旧压缩预留](models.md#自动压缩)，不替换模型配置。
-- `/pi-preset memory`：[启用 Blackhole 后台记忆](extensions.md#压缩与切换模型)，需要 Luna 和 Sol，可能增加费用。
-- `/pi-preset search`：[默认搜索使用 openai-proxy 的 Luna](extensions.md#联网检索)，仅适合代理支持托管搜索的环境。
+- `/pi-preset memory`：[选择 Blackhole 后台记忆模型](extensions.md#压缩与切换模型)，会将会话内容发给选定服务，可能增加费用。
+- `/pi-preset search`：[选择托管搜索](extensions.md#联网检索)，可单独同意一次可能计费的公开查询，或明确选择不实测直接预览。
 
 ## 同步会改什么
 

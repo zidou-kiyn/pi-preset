@@ -154,7 +154,7 @@ test("declining a bundled conflict stops sync before any writes", async () => {
 				prompts.push(title + detail);
 				return false;
 			} },
-		} as never));
+		} as never, async () => assert.fail("declined sync must not offer model setup")));
 		assert.equal(outcome, "nothing-written");
 		assert.equal(prompts.length, 1);
 		assert.match(prompts[0]!, /conflicts.*pi-wtf/s);

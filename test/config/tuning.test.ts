@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -26,7 +26,11 @@ test("tuning requires confirmation, separates settings and protects custom confi
 	writeFileSync(blackhole, '{"memory":false,"compactAfterRatio":1}');
 	let allow = false;
 	const notes: string[] = [];
-	const ctx = { hasUI: true, ui: {
+	const models = ["gpt-6-luna", "gpt-6.2-sol"].map(id => ({ id, provider: "openai-proxy",
+		api: "openai-responses", baseUrl: "https://relay.acme.com/v1", reasoning: true,
+		contextWindow: 100000, maxTokens: 8000, input: ["text"] }));
+	const ctx = { hasUI: true, modelRegistry: { getAvailable: () => models, getAll: () => models }, ui: {
+		select: async (_: string, options: string[]) => options[0],
 		confirm: async (_: string, details: string) => { notes.push(details); return allow; },
 		notify: (text: string) => notes.push(text),
 	} } as never;
@@ -62,8 +66,7 @@ test("tuning requires confirmation, separates settings and protects custom confi
 	await tune("memory", ctx, true);
 	assert.deepEqual(read(blackhole), custom);
 	await tune("search", ctx, true);
-	assert.equal(read(search).openaiUseProviderBaseUrl, true);
-	assert.deepEqual(read(search).openaiSearchProviders, ["openai-proxy"]);
+	assert.equal(existsSync(search), false);
 	writeFileSync(search, '{"openaiResponsesUrl":"private-endpoint"}');
 	await tune("search", ctx, false);
 	assert.deepEqual(read(search), { openaiResponsesUrl: "private-endpoint" });

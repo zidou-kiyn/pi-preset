@@ -39,7 +39,7 @@ function report(ctx: ExtensionCommandContext, message: string, type: "info" | "w
 }
 
 /** Resolves "nothing-written" when the sync was cancelled or had nothing to apply. */
-export async function runPresetSync(ctx: ExtensionCommandContext): Promise<FlowOutcome> {
+export async function runPresetSync(ctx: ExtensionCommandContext, afterApply?: () => Promise<void>): Promise<FlowOutcome> {
 	const m = messages();
 	// The checklist is a full-screen custom component, so it only exists in TUI
 	// mode. Other modes never propose removing unrelated third-party packages.
@@ -152,5 +152,7 @@ export async function runPresetSync(ctx: ExtensionCommandContext): Promise<FlowO
 	}
 
 	report(ctx, lines.join("\n"), result.ok ? "info" : "error");
+	// A dry run, a no-op, a cancelled plan and a partial sync must not trigger setup.
+	if (result.ok) await afterApply?.();
 	return "done";
 }
