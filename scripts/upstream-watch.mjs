@@ -160,6 +160,28 @@ function reader(fetchImpl) {
 	};
 }
 
+const compareRange = (from, to) => `${encodeURIComponent(from)}...${encodeURIComponent(to)}`;
+
+// GitHub only lists the first 300 files, even when paging commits. Collect
+// change signals from smaller ranges (including changes later reverted).
+// Never assume chronological halves are ancestry halves across merges.
+async function splitFiles(github, from, to, commits, depth = 0) {
+	requireValue(depth < 4 && commits.length > 1, "partial diff: file limit");
+	const pivot = commits[Math.floor((commits.length - 1) / 2)].sha;
+	requireValue(sha(pivot) && pivot !== from && pivot !== to, "invalid split point");
+	const remaining = new Set(commits.map(c => c.sha));
+	const files = [];
+	for (const [start, end] of [[from, pivot], [pivot, to]]) {
+		const part = await github(`compare/${compareRange(start, end)}`);
+		requireValue(part.behind_by === 0 && part.ahead_by > 0 && part.ahead_by < commits.length &&
+			Array.isArray(part.files) && Array.isArray(part.commits) && part.commits.length === part.ahead_by &&
+			part.commits.every(c => remaining.delete(c.sha)), "partial diff: inconsistent split");
+		files.push(...(part.files.length < 300 ? part.files : await splitFiles(github, start, end, part.commits, depth + 1)));
+	}
+	requireValue(!remaining.size, "partial diff: missing commits");
+	return files;
+}
+
 export async function inspect(source, get) {
 	const { repo, npm, baseline, track } = source;
 	const npmTag = (v) => npm === "chrome-devtools-mcp" ? `${npm}-v${v}` : `v${v}`;
@@ -222,7 +244,7 @@ export async function inspect(source, get) {
 	const published = release?.commit ?? release?.tag;
 	async function compare(kind, from, to) {
 		if (!from || !to) return;
-		const range = `${encodeURIComponent(from)}...${encodeURIComponent(to)}`;
+		const range = compareRange(from, to);
 		const diff = { kind, url: `https://github.com/${repo}/compare/${range}` };
 		result.comparisons.push(diff);
 		if (from === to) {
@@ -230,18 +252,24 @@ export async function inspect(source, get) {
 			return;
 		}
 		await attempt(kind, async () => {
-			const { ahead_by, behind_by, commits, files } = await github(`compare/${range}`);
+			const comparison = await github(`compare/${range}`);
+			const { ahead_by, behind_by, commits } = comparison;
+			let { files } = comparison;
 			requireValue(Number.isInteger(ahead_by) && ahead_by >= 0 && Number.isInteger(behind_by) && behind_by >= 0
 				&& Array.isArray(commits), "invalid comparison");
 			diff.ahead = ahead_by;
 			diff.behind = behind_by;
 			if (behind_by) issues.push(`${kind}: behind/diverged (${behind_by})`);
-			if (commits.length !== ahead_by || files?.length >= 300) issues.push(`${kind}: partial diff`);
+			if (commits.length !== ahead_by) issues.push(`${kind}: partial diff`);
+			else if (!behind_by && files?.length >= 300) {
+				const expanded = await attempt(kind, () => splitFiles(github, from, to, commits));
+				if (expanded) files = expanded;
+			}
 			if (!ahead_by && !behind_by && sha(from) && sha(to)) issues.push(`${kind}: inconsistent commit range`);
 			// Repository-wide signals, not proof that a vendored subdirectory changed.
 			if (Array.isArray(files)) {
 				const licenses = files.flatMap(file => [file.filename, file.previous_filename]).filter(p => typeof p === "string" && licensePath(p));
-				if (licenses.length) diff.licenseFiles = licenses;
+				if (licenses.length) diff.licenseFiles = [...new Set(licenses)];
 				diff.paths = files.flatMap(file => [file.filename, file.previous_filename]).filter(p => typeof p === "string" &&
 					(!source.path || p.startsWith(`${source.path}/`) || p === "LICENSE")).slice(0, 12);
 			}

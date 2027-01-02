@@ -159,6 +159,43 @@ test("no GitHub release does not convert bootstrap into a completed review", asy
 	assert.equal(report.sources[0].release, null);
 });
 
+test("split a capped file list, retaining license evidence and the original commit count", async () => {
+	const middle = "b".repeat(40);
+	const first = { sha: middle, commit: { message: "first" } };
+	const capped = Array.from({ length: 300 }, (_, i) => ({ filename: `file-${i}` }));
+	const requests: string[] = [];
+	const report = await simulate(reference, url => {
+		if (url.endsWith("/latest")) return 404;
+		if (url.includes("/commits/")) return { sha: head };
+		requests.push(url);
+		if (url.endsWith(`...${middle}`)) return { ...diff, commits: [first], files: capped.slice(0, 150) };
+		if (url.endsWith(`${middle}...${head}`)) return { ...diff, files: [...capped.slice(150), { filename: "LICENSE" }] };
+		return { ...diff, ahead_by: 2, commits: [first, ...diff.commits], files: capped };
+	});
+	assert.equal(report.exitCode, 0);
+	assert.equal(requests.length, 3);
+	const [comparison] = report.sources[0].comparisons;
+	assert.equal(comparison.ahead, 2);
+	assert.deepEqual(comparison.licenseFiles, ["LICENSE"]);
+	assert.equal(comparison.examples.length, 2);
+});
+
+test("a capped single commit or inconsistent split remains incomplete", async () => {
+	const files = Array(300).fill({ filename: "x" });
+	const first = { sha: "b".repeat(40), commit: { message: "first" } };
+	for (const body of [{ ...diff, files }, { ...diff, ahead_by: 2, commits: [first, ...diff.commits], files }]) {
+		let calls = 0;
+		const report = await simulate(reference, url => {
+			if (url.endsWith("/latest")) return 404;
+			if (url.includes("/commits/")) return { sha: head };
+			return ++calls === 1 ? body : { ...diff, files: [] }; // both halves claim the same commit
+		});
+		assert.equal(report.exitCode, 2);
+		assert.equal(report.sources[0].status, "incomplete");
+		assert.ok(calls <= 3);
+	}
+});
+
 test("failed, limited, divergent and truncated responses never report unchanged", async () => {
 	for (const body of [429, 500, {}, { ...diff, behind_by: 1 }, { ...diff, ahead_by: 300 }]) {
 		const report = await simulate(reference, (url) => {

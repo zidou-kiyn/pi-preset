@@ -106,6 +106,8 @@ npm run upstream -- check
 
 `upstream:doctor` 离线检查本地清单、版本、文档、测试入口及[本地副本指纹](../scripts/upstream-lock.json)。它需要 Git 工作树；指纹用于发现未解释的改动，不验证来源可信度。`upstream:watch` 默认离线；`--online` 只读查询 GitHub 与 npm，可重复指定 `--source`，也支持 `--markdown`。退出码 0 表示检查完整，不表示无更新；1 表示参数或清单问题；2 表示部分来源受限、比较不完整或分叉。标题分类是提示，不是修复结论。
 
+GitHub 的比较结果达到 300 个文件时，巡检会在提交列表完整且无分叉的前提下分段核对，最多拆分四层。报告可能包含后来撤销的文件变更。若仍有截断或分段提交与原范围不符，退出码仍为 2。
+
 [只读巡检](../.github/workflows/upstream-watch.yml)和[合并更新候选](../.github/workflows/upstream-pr.yml)每周一、四 02:23 UTC 分别运行，也可以在 GitHub Actions 里单独手动触发。只有默认分支上的候选任务会写 PR。十项精确锁定的 npm 插件、Chrome DevTools MCP、Matt 技能、原版 Git Apply Patch 和 Betterleaks 规则汇总在一个 PR 中。Termius、Pi 本体和仅供参考的仓库只巡检，单独维护。
 
 ### 自动更新 PR
