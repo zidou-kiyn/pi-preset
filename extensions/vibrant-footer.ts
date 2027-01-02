@@ -3,7 +3,7 @@
  *
  * Lines are grouped by meaning:
  *   1. where and who   path · branch · session          provider · model · thinking
- *   2. how much        context meter · ↑in ↓out · cache hit · ttl/warm · ssh ·
+ *   2. how much        context · Blackhole X/O/P · t/s · TTFT · ↑in ↓out · cache · ttl/warm · ssh ·
  *                      cost · elapsed (overflows to one more line)
  *   3. what is loaded  extensions · MCP (hidden when empty)
  * Narrow bars drop the provider first, then shorten the path.
@@ -68,6 +68,8 @@ import { formatClock, formatRemaining, type KeepwarmSnapshot, readSnapshot } fro
 import { footerIsEmpty, footerText, readFooter as readTermiusFooter, TERMIUS_STATUS_KEY } from "../src/termius/footer-state.ts";
 import { messages as termiusMessages } from "../src/termius/messages.ts";
 import { messages } from "../src/footer-messages.ts";
+import { createBlackhole, type Blackhole } from "../src/footer-blackhole.ts";
+import { installPerformance, type PerformanceStats } from "../src/footer-performance.ts";
 
 // ── theme shim ──────────────────────────────────────────────────────────────
 
@@ -79,6 +81,9 @@ type ThemeLike = {
 // ── icons (nerd when available, unicode otherwise) ──────────────────────────
 
 type IconSet = {
+    blackhole: string;
+    speed: string;
+    latency: string;
     path: string;
     branch: string;
     session: string;
@@ -105,6 +110,9 @@ type IconSet = {
  * Codepoints verified against ryanoasis/nerd-fonts glyphnames.json.
  */
 const NERD_ICONS: IconSet = {
+    blackhole: "\u{f0618}",
+    speed: "\u{f04c5}",
+    latency: "\u{f13ab}",
     path: "\u{f018b}", // nf-md-compass
     branch: "\u{f062c}", // nf-md-source_branch
     session: "\u{f04f9}", // nf-md-tag
@@ -125,6 +133,9 @@ const NERD_ICONS: IconSet = {
 };
 
 const UNICODE_ICONS: IconSet = {
+    blackhole: "◉",
+    speed: "↯",
+    latency: "◴",
     path: "✧",
     branch: "⎇",
     session: "⌁",
@@ -598,6 +609,22 @@ function termiusSegment(t: ThemeLike, icons: IconSet, narrow: boolean): string |
     return seg(t, icons.ssh, color, footerText(state, termiusMessages().routeName, narrow), color);
 }
 
+function blackholeSegment(t: ThemeLike, icons: IconSet, state: Blackhole, cells: number): string {
+    const colors = { X: "thinkingHigh", O: "mdLink", P: "success" };
+    const parts = state.gauges.map(({ key, cells: filled, percent }) => {
+        const mark = state.badges[key] ?? "";
+        const badge = mark ? t.fg(mark.startsWith("✓") ? "success" : "accent", mark) : "";
+        const color = percent !== undefined && percent >= 100 ? "error" :
+            percent !== undefined && percent >= 80 ? "warning" : colors[key];
+        const value = percent === undefined
+            ? (cells ? rampMeter(t, filled * 12.5, 8) : `${filled}/8`)
+            : (cells ? rampMeter(t, percent, cells) + " " : "") + `${Math.round(percent)}%`;
+        return t.fg(color, key) + t.fg(color, value) + (cells && key !== "P"
+            ? badge + " ".repeat(Math.max(0, 3 - visibleWidth(badge))) : badge);
+    });
+    return t.fg("accent", icons.blackhole) + " " + parts.join(cells ? "  " : " ");
+}
+
 function renderStatsLines(
     t: ThemeLike,
     ctx: ExtensionContext,
@@ -605,31 +632,47 @@ function renderStatsLines(
     icons: IconSet,
     sessionStartMs: number,
     width: number,
+    bh: Blackhole | undefined,
+    perf: PerformanceStats,
+    extras: string[],
 ): string[] {
     const context = ctx.getContextUsage();
     const contextWindow = context?.contextWindow ?? ctx.model?.contextWindow ?? 0;
     const percentValue = context?.percent ?? null;
     const usedTokens = context?.tokens ?? null;
     const tone = contextTone(percentValue);
-    const sep = softSep(t);
+    const sep = width < 72 ? " " : softSep(t);
+    const used = usedTokens === null ? "?" : formatTokens(usedTokens);
+    const count = t.fg(tone, used) + (contextWindow ? t.fg("dim", `/${formatTokens(contextWindow)}`) : "");
+    const pct = percentValue === null ? "" : t.fg(tone, formatPercent(percentValue));
+    const compact = seg(t, icons.context, tone, percentValue === null ? used : `${Math.round(percentValue)}%`, tone);
+    const core = (n: number, detail: boolean) => {
+        const contextPart = detail
+            ? join([n ? rampMeter(t, percentValue, 6) : icons.context, count, pct], " ")
+            : compact;
+        return bh ? contextPart + t.fg("dim", " │ ") + blackholeSegment(t, icons, bh, n) : contextPart;
+    };
+    let anchor = core(0, false);
+    if (bh && visibleWidth(anchor) > width) {
+        anchor = compact + " " + blackholeSegment(t, icons, bh, 0);
+    }
+    for (const n of width >= 72 ? [6, 5, 4, 0] : [0]) {
+        const candidate = core(n, true);
+        if (visibleWidth(candidate) <= width) {
+            anchor = candidate;
+            break;
+        }
+    }
+    const speed = perf.speed === undefined ? "" : seg(t, icons.speed, "warning",
+        `${perf.estimated ? "≈" : ""}${perf.speed.toFixed(1)} t/s`, perf.active ? "warning" : "muted");
+    const latency = perf.ttft === undefined ? "" : seg(t, icons.latency, "dim", `${perf.ttft.toFixed(1)}s`, "dim");
 
     // Built without word labels unless PI_PRESET_FOOTER_LABELS=1; then the
     // labeled variant wins whenever it fits in two lines. Icons always stay.
     const buildSegments = (labels: boolean): string[] => {
-        const segments: string[] = [];
-
-        // Context first — the ramp meter is the anchor of the line, followed by the
-        // absolute count ("58k/272k") so the meter never has to be read on its own.
-        const meterCells = width >= 100 ? 6 : width >= 72 ? 5 : 0;
-        const usedLabel = usedTokens !== null ? formatTokens(usedTokens) : "?";
-        const windowLabel = t.fg("dim", `/${formatTokens(contextWindow)}`);
-        const percentLabel = percentValue !== null ? " " + t.fg(tone, formatPercent(percentValue)) : "";
-        const contextText = t.fg(tone, usedLabel) + windowLabel + percentLabel;
-        if (meterCells > 0) {
-            segments.push(`${rampMeter(t, percentValue, meterCells)} ${contextText}`);
-        } else {
-            segments.push(seg(t, icons.context, tone, "") + contextText);
-        }
+        const segments: string[] = [anchor];
+        if (speed) segments.push(speed);
+        if (latency && width >= 72) segments.push(latency);
 
         // Traffic: everything sent (cached prompt tokens included, which is what
         // a turn really costs in context) and everything generated. Icon AND value
@@ -677,7 +720,19 @@ function renderStatsLines(
     };
 
     const labeled = showWordLabels() ? layoutSegments(buildSegments(true), sep, width, width) : undefined;
-    return labeled?.fits ? labeled.lines : layoutSegments(buildSegments(false), sep, width, width).lines;
+    if (labeled?.fits) return labeled.lines;
+    const segments = buildSegments(false);
+    const layout = layoutSegments(segments, sep, width, width);
+    if (layout.fits) return layout.lines;
+    // Move whole low-priority stats into the auxiliary row instead of clipping a value.
+    const rows = [anchor];
+    for (const part of segments.slice(1)) {
+        const next = rows.at(-1)! + sep + part;
+        if (visibleWidth(next) <= width) rows[rows.length - 1] = next;
+        else if (rows.length === 1) rows.push(part);
+        else extras.push(part);
+    }
+    return rows.map(row => truncateToWidth(row, width, "…"));
 }
 
 /**
@@ -724,6 +779,7 @@ export default function (pi: ExtensionAPI) {
     let enabled = true;
     let sessionStartMs = Date.now();
     let requestRender: (() => void) | undefined;
+    const performance = installPerformance(pi, () => requestRender?.());
 
     const applyFooter = (ctx: ExtensionContext) => {
         if (ctx.mode !== "tui") return;
@@ -738,6 +794,9 @@ export default function (pi: ExtensionAPI) {
             const unsubBranch = footerData.onBranchChange(() => tui.requestRender());
             const t = theme as ThemeLike;
             const icons = getIcons();
+            const readBlackhole = createBlackhole();
+            let cachedUsage: UsageTotals | undefined;
+            let usageLeaf: string | null | undefined;
 
             // Gentle tick so the session timer updates without busy-looping
             const timer = setInterval(() => tui.requestRender(), 30_000);
@@ -751,32 +810,51 @@ export default function (pi: ExtensionAPI) {
                 },
                 invalidate() {},
                 render(width: number): string[] {
-                    const usage = collectUsage(ctx);
+                    const leaf = ctx.sessionManager.getLeafId?.();
+                    if (!cachedUsage || leaf !== usageLeaf || leaf === undefined) {
+                        cachedUsage = collectUsage(ctx);
+                        usageLeaf = leaf;
+                    }
                     const branch = footerData.getGitBranch();
                     const extensionStatuses = footerData.getExtensionStatuses();
+                    const bh = readBlackhole(extensionStatuses.get("blackhole") ?? "", ctx);
+                    const extras: string[] = [];
 
                     const lines = [
                         renderTopLine(t, ctx, branch, icons, pi.getThinkingLevel(), width),
-                        ...renderStatsLines(t, ctx, usage, icons, sessionStartMs, width),
+                        ...renderStatsLines(t, ctx, cachedUsage, icons, sessionStartMs, width, bh, performance(), extras),
                     ];
 
                     const aux = renderAuxLine(t, pi, ctx, icons, width, extensionStatuses.get(HISTORY_STATUS_KEY));
-                    if (aux) lines.push(aux);
+                    if (bh?.tail.trim()) {
+                        const note = bh.tail.trim();
+                        extras.unshift(t.fg(/fail|error|✗/i.test(note) ? "error" : "muted", note));
+                    }
+                    if (aux) extras.push(aux);
 
                     if (extensionStatuses.size > 0) {
                         const sorted = Array.from(extensionStatuses.entries())
                             // idle-keepwarm's and termius's plain statuses are for pi's
                             // default footer; this bar renders the same state as stats
                             // segments. workspace-history is drawn on the aux line instead.
-                            .filter(([key]) => key !== "keepwarm" && key !== TERMIUS_STATUS_KEY && key !== HISTORY_STATUS_KEY)
+                            .filter(([key]) => !(bh && key === "blackhole") && key !== "keepwarm" && key !== TERMIUS_STATUS_KEY && key !== HISTORY_STATUS_KEY)
                             .sort(([a], [b]) => a.localeCompare(b))
                             .map(([, text]) => sanitizeStatusText(text))
                             .filter(Boolean);
                         if (sorted.length > 0) {
-                            lines.push(truncateToWidth(sorted.join(softSep(t)), width, t.fg("dim", "…")));
+                            extras.unshift(...sorted);
                         }
                     }
 
+                    if (extras.length) {
+                        const separator = width < 72 ? " " : softSep(t);
+                        const extra = extras.join(separator);
+                        if (lines.length < 3 && visibleWidth(extra) > width) {
+                            lines.push(...layoutSegments(extras, separator, width, width).lines);
+                        } else {
+                            lines.push(truncateToWidth(extra, width, t.fg("dim", "…")));
+                        }
+                    }
                     return lines;
                 },
             };
@@ -800,9 +878,6 @@ export default function (pi: ExtensionAPI) {
     // Registered one-by-one: pi.on() is an overload set, so a union event name
     // from a loop variable fails to resolve.
     pi.on("turn_end", async () => {
-        requestRender?.();
-    });
-    pi.on("message_end", async () => {
         requestRender?.();
     });
     pi.on("tool_execution_end", async () => {
